@@ -294,3 +294,72 @@ fn wrong_nonc_size_is_rejected() {
         "{result:?}"
     );
 }
+
+/// The valid response with the VERS value inside SREP replaced by `versions`
+fn framed_with_vers(versions: &[u32]) -> Vec<u8> {
+    let msg = valid_msg();
+    let srep = msg[value_range(&msg, *b"SREP")].to_vec();
+
+    let vers: Vec<u8> = versions.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let new_srep = replace_value(&srep, *b"VERS", &vers);
+
+    frame(&replace_value(&msg, *b"SREP", &new_srep))
+}
+
+/// Version 1 followed by `count - 1` consecutive experimental versions
+/// starting at 0x80000001
+fn rfc_then_experimental(count: u32) -> Vec<u32> {
+    let experimental = (0..count - 1).map(|i| 0x8000_0001 + i);
+    std::iter::once(1u32).chain(experimental).collect()
+}
+
+#[test]
+fn vers_listing_13_versions_keeps_the_draft_version() {
+    use roughenough_protocol::tags::ProtocolVersion;
+
+    // A server supporting version 1 and every draft advertises 1, 0x80000001,
+    // ..., 0x8000000c: the one draft this implementation recognizes is last
+    let framed = framed_with_vers(&rfc_then_experimental(13));
+
+    let response = Response::from_frame_bytes(&framed).unwrap();
+    assert_eq!(
+        response.srep().vers().versions(),
+        &[ProtocolVersion::RFC, ProtocolVersion::DRAFT]
+    );
+}
+
+#[test]
+fn vers_of_exactly_32_versions_parses() {
+    use roughenough_protocol::tags::ProtocolVersion;
+
+    let framed = framed_with_vers(&rfc_then_experimental(32));
+
+    let response = Response::from_frame_bytes(&framed).unwrap();
+    assert_eq!(
+        response.srep().vers().versions(),
+        &[ProtocolVersion::RFC, ProtocolVersion::DRAFT]
+    );
+}
+
+#[test]
+fn vers_over_32_versions_is_rejected() {
+    // RFC 5.2.5: VERS "MUST NOT contain more than 32 version numbers"
+    let framed = framed_with_vers(&rfc_then_experimental(33));
+
+    let result = Response::from_frame_bytes(&framed);
+    assert!(
+        matches!(result, Err(Error::TooManyVersions(33))),
+        "VERS of 33 versions must be rejected: {result:?}"
+    );
+}
+
+#[test]
+fn vers_repeating_a_version_is_rejected() {
+    let framed = framed_with_vers(&[1, 1]);
+
+    let result = Response::from_frame_bytes(&framed);
+    assert!(
+        matches!(result, Err(Error::UnorderedVersion(1, 1))),
+        "repeated versions must be rejected: {result:?}"
+    );
+}

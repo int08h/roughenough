@@ -4,6 +4,7 @@ use roughenough_protocol::cursor::ParseCursor;
 use roughenough_protocol::request::Request;
 use roughenough_protocol::response::Response;
 use roughenough_protocol::tags::Nonce;
+use roughenough_protocol::util::test_utils::{build_msg, frame, parse_entries, replace_value};
 use roughenough_protocol::wire::{FromFrame, ToWire};
 
 #[global_allocator]
@@ -11,6 +12,17 @@ static ALLOC: AllocProfiler = AllocProfiler::system();
 
 fn main() {
     divan::main();
+}
+
+/// Wire bytes of a version list: version 1 followed by `count - 1` consecutive
+/// experimental versions starting at 0x80000001. Strictly ascending, and from
+/// 13 entries on it includes the draft version 0x8000000c.
+fn version_list_bytes(count: usize) -> Vec<u8> {
+    let experimental = (0..count as u32 - 1).map(|i| 0x8000_0001 + i);
+    std::iter::once(1u32)
+        .chain(experimental)
+        .flat_map(u32::to_le_bytes)
+        .collect()
 }
 
 mod request {
@@ -23,6 +35,31 @@ mod request {
         bencher
             .counter(BytesCount::new(raw.len()))
             .with_inputs(|| raw.to_vec())
+            .bench_local_refs(|data| {
+                let mut cursor = ParseCursor::new(data);
+                black_box_drop(Request::from_frame(&mut cursor).unwrap())
+            })
+    }
+
+    /// The most VER entries RFC 5.1.1 permits: the longest version scan a
+    /// client can force on the server per request.
+    #[divan::bench(min_time = 0.250)]
+    fn parse_ver32(bencher: Bencher) {
+        let ver = version_list_bytes(32);
+        // Pad to the 1024-byte minimum: 12 framing + 32 header + 980 values
+        let padding = 980 - ver.len() - 32 - 4;
+        let entries = [
+            (*b"VER\x00", ver),
+            (*b"NONC", vec![0x42u8; 32]),
+            (*b"TYPE", 0u32.to_le_bytes().to_vec()),
+            (*b"ZZZZ", vec![0u8; padding]),
+        ];
+        let raw = frame(&build_msg(&entries));
+        assert_eq!(raw.len(), 1024);
+
+        bencher
+            .counter(BytesCount::new(raw.len()))
+            .with_inputs(|| raw.clone())
             .bench_local_refs(|data| {
                 let mut cursor = ParseCursor::new(data);
                 black_box_drop(Request::from_frame(&mut cursor).unwrap())
@@ -68,6 +105,34 @@ mod response {
         bencher
             .counter(BytesCount::new(raw.len()))
             .with_inputs(|| raw.to_vec())
+            .bench_local_refs(|data| {
+                let mut cursor = ParseCursor::new(data);
+                black_box_drop(Response::from_frame(&mut cursor).unwrap())
+            })
+    }
+
+    /// The RFC response with its VERS list replaced by `count` entries
+    fn response_with_vers(count: usize) -> Vec<u8> {
+        let framed = include_bytes!("../testdata/rfc-response.071039e5");
+        let msg = &framed[12..];
+
+        let srep = parse_entries(msg)
+            .into_iter()
+            .find(|(tag, _)| tag == b"SREP")
+            .map(|(_, value)| value)
+            .unwrap();
+        let new_srep = replace_value(&srep, *b"VERS", &version_list_bytes(count));
+
+        frame(&replace_value(msg, *b"SREP", &new_srep))
+    }
+
+    #[divan::bench(min_time = 0.250, args = [13, 32])]
+    fn parse_vers(bencher: Bencher, count: usize) {
+        let raw = response_with_vers(count);
+
+        bencher
+            .counter(BytesCount::new(raw.len()))
+            .with_inputs(|| raw.clone())
             .bench_local_refs(|data| {
                 let mut cursor = ParseCursor::new(data);
                 black_box_drop(Response::from_frame(&mut cursor).unwrap())
