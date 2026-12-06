@@ -3,7 +3,6 @@ authors = ["stuart@int08h.com"]
 edition = "2024"
 license = "Apache-2.0 OR MIT"
 version = "2.3.0"
-homepage = "https://github.com/int08h/roughenough"
 repository = "https://github.com/int08h/roughenough"
 rust-version = "1.94.1"
 

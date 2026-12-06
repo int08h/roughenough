@@ -5,7 +5,6 @@ license.workspace = true
 edition.workspace = true
 version.workspace = true
 repository.workspace = true
-homepage.workspace = true
 authors.workspace = true
 rust-version.workspace = true
 readme = "../../README.md"

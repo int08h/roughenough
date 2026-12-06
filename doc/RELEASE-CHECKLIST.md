@@ -49,7 +49,7 @@ For each publishable crate (protocol, common, merkle, keys, server, client), ver
 - [ ] Appropriate `keywords` (max 5)
 - [ ] Relevant `categories`
 - [ ] `readme` path is correct
-- [ ] `repository` and `homepage` inherited from `[workspace.package]`, which has accurate URLs
+- [ ] `repository` inherited from `[workspace.package]`, which has an accurate URL
 - [ ] Feature flags documented (keys and client)
 
 ### License and Legal
