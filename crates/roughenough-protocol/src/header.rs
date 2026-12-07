@@ -112,7 +112,8 @@ impl RawHeader {
         };
 
         let mut prior_offset = 0;
-        for idx in 0..num_tags - 1 {
+        let offset_slots = header.ends.iter_mut().take(num_tags - 1);
+        for (idx, slot) in offset_slots.enumerate() {
             let value = read_u32_le(msg, &mut pos)?;
 
             // RFC 4.2: All offsets MUST be multiples of four and placed in increasing order.
@@ -123,12 +124,13 @@ impl RawHeader {
                 return Err(UnorderedOffset(idx as u32, value));
             }
 
-            header.ends[idx] = value;
+            *slot = value;
             prior_offset = value;
         }
 
         let mut prior_key = 0u32;
-        for idx in 0..num_tags {
+        let tag_slots = header.raw_tags.iter_mut().take(num_tags);
+        for (idx, slot) in tag_slots.enumerate() {
             // Tags are read big-endian but ordered by their little-endian value
             let value = read_u32_be(msg, &mut pos)?;
             let key = value.swap_bytes();
@@ -137,7 +139,7 @@ impl RawHeader {
                 return Err(UnorderedTag(idx as u32, value));
             }
 
-            header.raw_tags[idx] = value;
+            *slot = value;
             prior_key = key;
         }
 

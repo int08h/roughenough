@@ -247,3 +247,66 @@ fn zero_length_frame() {
         _ => panic!("Expected UnexpectedFraming(0) error"),
     }
 }
+
+/// A 1024-byte framed request whose VER value is the given wire versions
+fn frame_with_versions(versions: &[u32]) -> Vec<u8> {
+    use roughenough_protocol::util::test_utils::{build_msg, frame};
+
+    let ver: Vec<u8> = versions.iter().flat_map(|v| v.to_le_bytes()).collect();
+    // 12 framing + 32 header leave 980 bytes of values in a 1024-byte request
+    let padding = 980 - ver.len() - 32 - 4;
+    let entries: Vec<([u8; 4], Vec<u8>)> = vec![
+        (*b"VER\x00", ver),
+        (*b"NONC", vec![0x42; 32]),
+        (*b"TYPE", 0u32.to_le_bytes().to_vec()),
+        (*b"ZZZZ", vec![0; padding]),
+    ];
+
+    let framed = frame(&build_msg(&entries));
+    assert_eq!(framed.len(), REQUEST_SIZE);
+    framed
+}
+
+/// Version 1 followed by `count - 1` consecutive experimental versions
+/// starting at 0x80000001
+fn rfc_then_experimental(count: u32) -> Vec<u32> {
+    let experimental = (0..count - 1).map(|i| 0x8000_0001 + i);
+    std::iter::once(1u32).chain(experimental).collect()
+}
+
+// RFC 5.1.1 permits up to 32 versions; the two this implementation
+// recognizes are found wherever they sit in the list
+#[test]
+fn request_offering_32_versions_parses() {
+    use roughenough_protocol::tags::ProtocolVersion;
+
+    let request = parse(frame_with_versions(&rfc_then_experimental(32))).unwrap();
+
+    assert_eq!(
+        request.ver().versions(),
+        &[ProtocolVersion::RFC, ProtocolVersion::DRAFT]
+    );
+}
+
+// RFC 5.1.1: VER "MUST NOT contain more than 32 version numbers"
+#[test]
+fn request_offering_33_versions_is_rejected() {
+    let result = parse(frame_with_versions(&rfc_then_experimental(33)));
+
+    assert!(
+        matches!(result, Err(Error::TooManyVersions(33))),
+        "VER of 33 versions must be rejected: {result:?}"
+    );
+}
+
+// RFC 5.1.1: "The version numbers MUST NOT repeat". More repeats of a
+// recognized version than the list can store must be an error, not a panic.
+#[test]
+fn request_repeating_a_version_is_rejected() {
+    let result = parse(frame_with_versions(&[1; 32]));
+
+    assert!(
+        matches!(result, Err(Error::UnorderedVersion(1, 1))),
+        "repeated versions must be rejected: {result:?}"
+    );
+}

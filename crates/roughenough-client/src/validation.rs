@@ -323,7 +323,7 @@ mod tests {
     use roughenough_protocol::tags::{ProtocolVersion, PublicKey};
     use roughenough_protocol::wire::FromFrame;
 
-    use crate::transport::testing::signed_response;
+    use crate::transport::testing::{signed_response, signed_response_with_wire_vers};
     use crate::validation::{
         ResponseValidator, ValidationError, check_dele_signature, check_merkle_proof,
         check_midpoint, check_srep_signature, check_vers_contains_ver, received_value,
@@ -648,6 +648,122 @@ mod tests {
                 assert_eq!(vers, vec![ProtocolVersion::DRAFT]);
             }
             other => panic!("expected VerNotInVers, got {other:?}"),
+        }
+    }
+
+    /// VERS of a server supporting version 1 and every draft: 1, 0x80000001, ..., 0x8000000c
+    fn rfc_and_all_drafts() -> Vec<u32> {
+        let drafts = 0x8000_0001..=ProtocolVersion::DRAFT.as_u32();
+        std::iter::once(ProtocolVersion::RFC.as_u32())
+            .chain(drafts)
+            .collect()
+    }
+
+    fn draft_only_request_bytes() -> Vec<u8> {
+        use roughenough_protocol::ToFrame;
+        use roughenough_protocol::request::Request;
+        use roughenough_protocol::tags::Nonce;
+
+        let nonce = Nonce::from([0x42; 32]);
+        let request = Request::new_with_versions(&nonce, &[ProtocolVersion::DRAFT]);
+        request.as_frame_bytes().unwrap()
+    }
+
+    #[test]
+    fn draft_reply_listing_thirteen_versions_validates() {
+        // A draft-only query answered by a server that advertises 13 versions. The selected
+        // draft version sorts last in VERS, behind eleven versions this client does not know.
+        let wire_vers = rfc_and_all_drafts();
+        assert_eq!(wire_vers.len(), 13);
+
+        let request_bytes = draft_only_request_bytes();
+        let (pub_key, response_bytes) = signed_response_with_wire_vers(
+            &request_bytes,
+            ProtocolVersion::DRAFT,
+            &wire_vers,
+            false,
+        );
+
+        let validator = ResponseValidator::new(Some(pub_key));
+        let response = validator.validate(&request_bytes, &response_bytes).unwrap();
+
+        check_vers_contains_ver(&response).unwrap();
+        assert_eq!(response.srep().ver(), &ProtocolVersion::DRAFT);
+        assert_eq!(
+            response.srep().vers().versions(),
+            &[ProtocolVersion::RFC, ProtocolVersion::DRAFT]
+        );
+    }
+
+    #[test]
+    fn draft_reply_listing_thirty_two_versions_validates() {
+        // The longest VERS that RFC 5.2.5 permits
+        let experimental = 0x8000_0001..=0x8000_001f_u32;
+        let wire_vers: Vec<u32> = std::iter::once(1u32).chain(experimental).collect();
+        assert_eq!(wire_vers.len(), 32);
+
+        let request_bytes = draft_only_request_bytes();
+        let (pub_key, response_bytes) = signed_response_with_wire_vers(
+            &request_bytes,
+            ProtocolVersion::DRAFT,
+            &wire_vers,
+            false,
+        );
+
+        let validator = ResponseValidator::new(Some(pub_key));
+        let response = validator.validate(&request_bytes, &response_bytes).unwrap();
+
+        check_vers_contains_ver(&response).unwrap();
+    }
+
+    #[test]
+    fn reply_listing_thirty_three_versions_is_invalid_message() {
+        use roughenough_protocol::error::Error;
+
+        let experimental = 0x8000_0001..=0x8000_0020_u32;
+        let wire_vers: Vec<u32> = std::iter::once(1u32).chain(experimental).collect();
+        assert_eq!(wire_vers.len(), 33);
+
+        let request_bytes = draft_only_request_bytes();
+        let (pub_key, response_bytes) = signed_response_with_wire_vers(
+            &request_bytes,
+            ProtocolVersion::DRAFT,
+            &wire_vers,
+            false,
+        );
+
+        let validator = ResponseValidator::new(Some(pub_key));
+        let result = validator.validate(&request_bytes, &response_bytes);
+
+        match result {
+            Err(ValidationError::InvalidMessage(Error::TooManyVersions(33))) => (),
+            other => panic!("expected TooManyVersions, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn reply_repeating_a_version_is_invalid_message() {
+        use roughenough_protocol::error::Error;
+
+        let draft = ProtocolVersion::DRAFT.as_u32();
+        let wire_vers = [1, draft, draft];
+
+        let request_bytes = draft_only_request_bytes();
+        let (pub_key, response_bytes) = signed_response_with_wire_vers(
+            &request_bytes,
+            ProtocolVersion::DRAFT,
+            &wire_vers,
+            false,
+        );
+
+        let validator = ResponseValidator::new(Some(pub_key));
+        let result = validator.validate(&request_bytes, &response_bytes);
+
+        match result {
+            Err(ValidationError::InvalidMessage(Error::UnorderedVersion(2, value))) => {
+                assert_eq!(value, draft);
+            }
+            other => panic!("expected UnorderedVersion, got {other:?}"),
         }
     }
 

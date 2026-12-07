@@ -217,7 +217,7 @@ pub(crate) mod testing {
     use roughenough_protocol::tags::{
         Delegation, MerkleRoot, ProtocolVersion, PublicKey, SignedResponse, SupportedVersions,
     };
-    use roughenough_protocol::util::test_utils::{build_msg, insert_tag};
+    use roughenough_protocol::util::test_utils::{build_msg, insert_tag, replace_value};
     use roughenough_protocol::{FromFrame, ToFrame, ToWire};
     use roughenough_server::test_utils::TestContext;
 
@@ -252,6 +252,18 @@ pub(crate) mod testing {
         request_bytes: &[u8],
         ver: ProtocolVersion,
         vers: &[ProtocolVersion],
+        greased: bool,
+    ) -> (PublicKey, Vec<u8>) {
+        let wire_vers: Vec<u32> = vers.iter().map(|v| v.as_u32()).collect();
+        signed_response_with_wire_vers(request_bytes, ver, &wire_vers, greased)
+    }
+
+    /// [`signed_response`] with VERS given as raw wire values, so the list can hold versions
+    /// this implementation does not recognize.
+    pub(crate) fn signed_response_with_wire_vers(
+        request_bytes: &[u8],
+        ver: ProtocolVersion,
+        wire_vers: &[u32],
         greased: bool,
     ) -> (PublicKey, Vec<u8>) {
         let longterm = long_term_key();
@@ -289,9 +301,14 @@ pub(crate) mod testing {
         srep.set_ver(ver);
         srep.set_radi(5);
         srep.set_midp(1000);
-        srep.set_vers(&SupportedVersions::new(vers));
+        // Placeholder: the typed list cannot carry unrecognized versions, so the real VERS
+        // value is spliced into the encoded SREP before it is signed
+        srep.set_vers(&SupportedVersions::new(&[ver]));
         srep.set_root(&MerkleRoot::from(root));
-        let srep_bytes = grease(srep.as_bytes().unwrap(), &[0xdd; 8]);
+        let vers_bytes: Vec<u8> = wire_vers.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let typed_srep_bytes = srep.as_bytes().unwrap();
+        let spliced_srep_bytes = replace_value(&typed_srep_bytes, *b"VERS", &vers_bytes);
+        let srep_bytes = grease(spliced_srep_bytes, &[0xdd; 8]);
 
         let mut to_sign = ver.srep_prefix().to_vec();
         to_sign.extend_from_slice(&srep_bytes);

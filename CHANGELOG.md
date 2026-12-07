@@ -2,6 +2,44 @@
 
 ## [Unreleased]
 
+### Breaking
+
+- Protocol: VER and VERS lists that repeat a version number or carry more
+  than 32 version numbers are rejected (RFC 5.1.1, 5.2.5). Repeats were
+  accepted before, and entries past the eighth were silently dropped. The
+  server ignores such requests and the client rejects such responses
+- Protocol: new `Error::TooManyVersions`; `Error::UnorderedVersion` now
+  also covers repeated version numbers
+
+### Security
+
+- Dependency updates for RustSec advisories. Distrusted emSign CA:
+  `webpki-roots` and `webpki-root-certs` 1.0.12, and `rustls-webpki`
+  0.103.17 (RUSTSEC-2026-0381, -0383, -0382). Also `tokio` 1.54.1
+  (RUSTSEC-2026-0386), `url` 2.5.9 (RUSTSEC-2026-0592), and `ctutils`
+  0.4.9 (RUSTSEC-2026-0385)
+- AWS smithy crates updated, which drops the unmaintained `pin-utils`
+  (RUSTSEC-2026-0441)
+
+### Fixed
+
+- Protocol: VER and VERS lists are read in full, up to the 32 version
+  numbers the RFC permits. Parsing stopped after eight wire entries,
+  unknown versions included, so the client rejected a valid draft reply
+  from a server advertising 13 versions with "Response VERS [Rfc] does not
+  contain its VER Draft" (#150)
+
+### Added
+
+- Protocol: `VersionList::MAX_WIRE_VERSIONS`, the RFC limit of 32.
+  `MAX_VERSIONS` remains the capacity for recognized versions and no
+  longer caps how many wire entries are read
+
+### Changed
+
+- Crate manifests no longer set `homepage`; it duplicated `repository`,
+  which cargo 1.100 warns about
+
 ## [2.3.0] - 2026-10-17
 
 ### Breaking

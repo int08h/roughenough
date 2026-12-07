@@ -1,6 +1,6 @@
 use std::fmt::Debug;
 
-use Error::UnorderedVersion;
+use Error::{TooManyVersions, UnorderedVersion};
 
 use crate::cursor::ParseCursor;
 use crate::error::Error;
@@ -36,9 +36,12 @@ pub struct VersionList {
 }
 
 impl VersionList {
-    /// Maximum # of versions to hold. Excess versions (if present) will be discarded.
-    ///
-    /// Deliberate deviation from RFC 5.1.1 to bound mem usage and effort.
+    /// Most version numbers a VER or VERS tag may carry (RFC 5.1.1, 5.2.5).
+    pub const MAX_WIRE_VERSIONS: usize = 32;
+
+    /// Capacity for versions this implementation recognizes. Unknown wire
+    /// versions are skipped while parsing and never stored, so this bounds
+    /// memory independently of [`Self::MAX_WIRE_VERSIONS`].
     pub const MAX_VERSIONS: usize = 8;
 }
 
@@ -101,20 +104,23 @@ impl ToWire for VersionList {
 
 impl FromWire for VersionList {
     fn from_wire_n(cursor: &mut ParseCursor, n: usize) -> Result<Self, Error> {
-        let mut remaining = n;
-        let mut vers = VersionList::default();
-        let mut prior_value = 0u32;
-        let mut num_read = 0;
+        let num_entries = n / size_of::<u32>();
+        if num_entries > Self::MAX_WIRE_VERSIONS {
+            return Err(TooManyVersions(num_entries));
+        }
 
-        while remaining >= size_of::<u32>() && num_read < Self::MAX_VERSIONS {
+        let mut vers = VersionList::default();
+        let mut prior_value: Option<u32> = None;
+
+        for index in 0..num_entries {
             let value = cursor.try_get_u32_le()?;
 
             // Ordering is checked on the raw wire values so that unknown versions
-            // participate. This implementation verifies that the versions are in
-            // ascending order, but does not consider duplicates an error. That
-            // might change in the future.
-            if value < prior_value {
-                return Err(UnorderedVersion(num_read as u32, value));
+            // participate. Strictly ascending also rules out repeats (RFC 5.1.1),
+            // which is what keeps `push_back` in bounds: each recognized version
+            // can be stored at most once.
+            if prior_value.is_some_and(|prior| value <= prior) {
+                return Err(UnorderedVersion(index as u32, value));
             }
 
             // RFC 5.1.1: "Servers MUST ignore any unknown version numbers in the
@@ -123,9 +129,7 @@ impl FromWire for VersionList {
                 vers.push_back(version);
             }
 
-            prior_value = value;
-            num_read += 1;
-            remaining -= size_of::<u32>();
+            prior_value = Some(value);
         }
 
         Ok(vers)
@@ -286,6 +290,115 @@ mod tests {
             UnorderedVersion(1, 0x00000005) => (), // ok, expected
             e => panic!("unexpected error: {e:?}"),
         }
+    }
+
+    fn wire_bytes(values: &[u32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    /// Version 1 followed by `count - 1` consecutive experimental versions
+    /// starting at 0x80000001
+    fn rfc_then_experimental(count: u32) -> Vec<u32> {
+        let experimental = (0..count - 1).map(|i| 0x8000_0001 + i);
+        std::iter::once(1u32).chain(experimental).collect()
+    }
+
+    #[test]
+    fn known_version_after_many_unknown_versions_is_kept() {
+        // A server supporting version 1 and every draft: 1, 0x80000001, ...,
+        // 0x8000000c. The draft this implementation recognizes is the 13th entry.
+        let values = rfc_then_experimental(13);
+        assert_eq!(values.last(), Some(&ProtocolVersion::DRAFT.as_u32()));
+        let mut buf = wire_bytes(&values);
+
+        let mut cursor = ParseCursor::new(&mut buf);
+        let versions = VersionList::from_wire(&mut cursor).unwrap();
+
+        assert_eq!(
+            versions.versions(),
+            &[ProtocolVersion::RFC, ProtocolVersion::DRAFT]
+        );
+        assert_eq!(cursor.remaining(), 0);
+    }
+
+    #[test]
+    fn list_of_max_wire_versions_parses() {
+        let values = rfc_then_experimental(VersionList::MAX_WIRE_VERSIONS as u32);
+        let mut buf = wire_bytes(&values);
+
+        let mut cursor = ParseCursor::new(&mut buf);
+        let versions = VersionList::from_wire(&mut cursor).unwrap();
+
+        assert_eq!(
+            versions.versions(),
+            &[ProtocolVersion::RFC, ProtocolVersion::DRAFT]
+        );
+        assert_eq!(cursor.remaining(), 0);
+    }
+
+    #[test]
+    fn list_over_max_wire_versions_is_rejected() {
+        // RFC 5.1.1, 5.2.5: MUST NOT contain more than 32 version numbers
+        let values = rfc_then_experimental(VersionList::MAX_WIRE_VERSIONS as u32 + 1);
+        let mut buf = wire_bytes(&values);
+
+        let mut cursor = ParseCursor::new(&mut buf);
+        let result = VersionList::from_wire(&mut cursor);
+
+        match result.unwrap_err() {
+            TooManyVersions(33) => (), // ok, expected
+            e => panic!("unexpected error: {e:?}"),
+        }
+    }
+
+    #[test]
+    fn repeated_known_version_is_rejected() {
+        // RFC 5.1.1: "The version numbers MUST NOT repeat"
+        let mut buf = wire_bytes(&[1, 1]);
+
+        let mut cursor = ParseCursor::new(&mut buf);
+        let result = VersionList::from_wire(&mut cursor);
+
+        match result.unwrap_err() {
+            UnorderedVersion(1, 0x00000001) => (), // ok, expected
+            e => panic!("unexpected error: {e:?}"),
+        }
+    }
+
+    #[test]
+    fn repeated_unknown_version_is_rejected() {
+        let mut buf = wire_bytes(&[1, 5, 5, ProtocolVersion::DRAFT.as_u32()]);
+
+        let mut cursor = ParseCursor::new(&mut buf);
+        let result = VersionList::from_wire(&mut cursor);
+
+        match result.unwrap_err() {
+            UnorderedVersion(2, 0x00000005) => (), // ok, expected
+            e => panic!("unexpected error: {e:?}"),
+        }
+    }
+
+    #[test]
+    fn more_repeats_than_capacity_is_an_error_not_a_panic() {
+        let values = vec![1u32; VersionList::MAX_VERSIONS + 1];
+        let mut buf = wire_bytes(&values);
+
+        let mut cursor = ParseCursor::new(&mut buf);
+        let result = VersionList::from_wire(&mut cursor);
+
+        assert!(matches!(result, Err(UnorderedVersion(1, 0x00000001))));
+    }
+
+    #[test]
+    fn leading_zero_version_is_not_a_repeat() {
+        // Zero is an unknown version like any other; it must not be mistaken
+        // for a repeat of some initial "no prior value" state
+        let mut buf = wire_bytes(&[0, 1]);
+
+        let mut cursor = ParseCursor::new(&mut buf);
+        let versions = VersionList::from_wire(&mut cursor).unwrap();
+
+        assert_eq!(versions.versions(), &[ProtocolVersion::RFC]);
     }
 
     #[test]

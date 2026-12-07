@@ -38,8 +38,11 @@ pub enum Error {
     #[error("offset is beyond the end of the message: index {0}, value {1:#08x}")]
     OutOfBoundsOffset(u32, u32),
 
-    #[error("version value is less than prior version: index {0}, value {1:#08x}")]
+    #[error("version value is not greater than prior version: index {0}, value {1:#08x}")]
     UnorderedVersion(u32, u32),
+
+    #[error("too many versions: {0} (at most 32)")]
+    TooManyVersions(usize),
 
     #[error("VERS lists no version this implementation supports")]
     NoSupportedVersions,
