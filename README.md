@@ -1,3 +1,17 @@
+# EXPERIMENTAL AND NON-CONFORMANT
+
+**This branch is experimental and does not implement RFC 10049.** 
+
+## Rationale 
+
+This is an experiment to see what it takes to replace Ed25519 with ECDSA P-384. This branch
+speaks only VER `0x80000384` (in the RFC experimental range). See [P384-SPEC-DELTA.md](doc/P384-SPEC-DELTA.md) for a list of
+differences from the RFC. The client cannot query RFC 10049 servers and its server does not answer RFC 10049 requests.
+
+## Code status
+
+Functional, operating. Lightly reviewed by a human. This branch was heavily created with AI assistance, and some 'Claudisms' persist.  
+
 # Roughtime
 
 [![Build Status](https://github.com/int08h/roughenough/actions/workflows/rust.yml/badge.svg)](https://github.com/int08h/roughenough/actions/workflows/rust.yml)
@@ -6,12 +20,6 @@
 Roughenough is an implementation of the [Roughtime (RFC 10049)](https://www.rfc-editor.org/info/rfc10049) 
 secure time synchronization protocol. Roughenough provides both server and client components for cryptographically 
 verifiable time synchronization.
-
-> **This branch is experimental and does not implement RFC 10049.** It replaces Ed25519 with ECDSA P-384 and
-> speaks only version `0x80000384`, defined in [doc/P384-SPEC-DELTA.md](doc/P384-SPEC-DELTA.md) as a list of
-> differences from the RFC. Its client cannot query RFC 10049 servers, its server does not answer RFC 10049
-> clients, and long-term public keys are 52 bytes instead of 32. Test vectors are in
-> [doc/test-vectors](doc/test-vectors/README.md).
 
 ## Features
 
