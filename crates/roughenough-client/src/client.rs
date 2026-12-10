@@ -364,7 +364,7 @@ mod tests {
     };
 
     fn test_key() -> PublicKey {
-        PublicKey::from([0x42u8; 32])
+        PublicKey::from([0x42u8; PublicKey::SIZE])
     }
 
     #[test]

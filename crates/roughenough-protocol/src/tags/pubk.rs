@@ -37,12 +37,12 @@ mod tests {
     #[test]
     fn try_from_slice_checks_length() {
         assert!(matches!(
-            PublicKey::try_from(&[0u8; 31][..]),
-            Err(Error::WrongTagSize(SIZE, 31))
+            PublicKey::try_from(&[0u8; SIZE - 1][..]),
+            Err(Error::WrongTagSize(SIZE, n)) if n == SIZE - 1
         ));
         assert!(matches!(
-            PublicKey::try_from(&[0u8; 33][..]),
-            Err(Error::WrongTagSize(SIZE, 33))
+            PublicKey::try_from(&[0u8; SIZE + 1][..]),
+            Err(Error::WrongTagSize(SIZE, n)) if n == SIZE + 1
         ));
         assert!(PublicKey::try_from(&[0u8; SIZE][..]).is_ok());
     }

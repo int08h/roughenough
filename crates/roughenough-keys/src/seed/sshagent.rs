@@ -1,7 +1,7 @@
 use std::env;
 use std::path::Path;
 
-use roughenough_protocol::tags::PublicKey;
+use roughenough_protocol::tags::{PublicKey, Signature};
 use ssh_agent_client_rs::Client;
 use ssh_key::PrivateKey;
 use ssh_key::private::Ed25519Keypair;
@@ -71,11 +71,17 @@ impl Drop for SshAgentBackend {
 unsafe impl Send for SshAgentBackend {}
 
 impl SeedBackend for SshAgentBackend {
-    fn sign(&mut self, data: &[u8]) -> Result<[u8; 64], BackendError> {
-        let sig = self.connection.sign(&self.agent_key, data)?;
-        let sig_bytes: [u8; 64] = sig.as_bytes().try_into().expect("infallible");
+    fn sign(&mut self, data: &[u8]) -> Result<Signature, BackendError> {
+        let agent_signature = self.connection.sign(&self.agent_key, data)?;
+        let signature_bytes = agent_signature.as_bytes();
 
-        Ok(sig_bytes)
+        Signature::try_from(signature_bytes).map_err(|_| {
+            BackendError::NotSupported(format!(
+                "ssh-agent returned a {}-byte signature, expected {}",
+                signature_bytes.len(),
+                Signature::SIZE
+            ))
+        })
     }
 
     fn public_key(&self) -> PublicKey {

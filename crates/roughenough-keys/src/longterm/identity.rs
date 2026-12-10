@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use roughenough_common::clocksource::ClockSource;
 use roughenough_protocol::ToWire;
-use roughenough_protocol::tags::{Certificate, Delegation, ProtocolVersion, PublicKey, Signature};
+use roughenough_protocol::tags::{Certificate, Delegation, ProtocolVersion, PublicKey};
 
 use crate::online::OnlineKey;
 use crate::online::aws_lc_ed25519::KeyPair;
@@ -19,7 +19,7 @@ impl LongTermIdentity {
     }
 
     /// Retrieves the raw public key bytes associated with this LongTermIdentity.
-    pub fn public_key_bytes(&self) -> [u8; 32] {
+    pub fn public_key_bytes(&self) -> [u8; PublicKey::SIZE] {
         *self.backend.public_key().as_array()
     }
 
@@ -50,11 +50,10 @@ impl LongTermIdentity {
         let mut to_sign = dele_prefix.to_vec();
         to_sign.extend_from_slice(&dele.as_bytes().expect("DELE serialization should not fail"));
 
-        let dele_sig: [u8; 64] = self
+        let sig = self
             .backend
             .sign(&to_sign)
             .expect("should not fail; can't continue if it does");
-        let sig = Signature::from(dele_sig);
         let cert = Certificate::new(sig, dele);
 
         OnlineKey::new(key_pair, cert, clock.clone())

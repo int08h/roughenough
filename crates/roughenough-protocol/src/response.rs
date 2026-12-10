@@ -25,6 +25,15 @@ pub struct Response {
 impl Response {
     /// RFC 5.2: A response MUST contain the tags SIG, NONC, TYPE, PATH, SREP, CERT,
     /// and INDX.
+    /// Encoded length of the smallest response: an empty PATH and a single-version VERS
+    pub const MIN_WIRE_SIZE: usize = size_of::<Header7>()
+        + Signature::SIZE
+        + Nonce::SIZE
+        + size_of::<MessageType>()
+        + SignedResponse::MIN_WIRE_SIZE
+        + Certificate::WIRE_SIZE
+        + size_of::<u32>();
+
     const TAGS: [Tag; 7] = [
         Tag::SIG,
         Tag::NONC,
@@ -417,7 +426,7 @@ mod tests {
         let dele = cert.dele();
         assert_eq!(dele.header().offsets(), [32, 40]);
         assert_eq!(dele.header().tags(), [Tag::PUBK, Tag::MINT, Tag::MAXT]);
-        assert_eq!(dele.pubk().as_ref().len(), 32);
+        assert_eq!(dele.pubk().as_ref().len(), crate::tags::PublicKey::SIZE);
         assert_eq!(
             dele.pubk().as_ref()[..8],
             [0x25, 0x4e, 0x5d, 0x6f, 0xa2, 0x45, 0x3d, 0xac]
@@ -445,13 +454,13 @@ mod tests {
         srep.set_root(&MerkleRoot::from([0xcd; 32]));
 
         let mut dele = Delegation::default();
-        dele.set_pubk(PublicKey::from([0x11; 32]));
+        dele.set_pubk(PublicKey::from([0x11; PublicKey::SIZE]));
         dele.set_mint(0x0102030405060708);
         dele.set_maxt(0x1112131415161718);
-        let cert = Certificate::new(Signature::from([0x22; 64]), dele);
+        let cert = Certificate::new(Signature::from([0x22; Signature::SIZE]), dele);
 
         let mut response = Response::default();
-        response.set_sig(Signature::from([0x33; 64]));
+        response.set_sig(Signature::from([0x33; Signature::SIZE]));
         response.set_nonc(Nonce::from([0x44; 32]));
         response.set_path(path);
         response.set_srep(srep);

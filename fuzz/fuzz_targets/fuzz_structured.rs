@@ -92,7 +92,7 @@ impl FuzzRequest {
 
 #[derive(Arbitrary, Debug)]
 struct FuzzDelegation {
-    public_key: [u8; 32],
+    public_key: [u8; PublicKey::SIZE],
     min_time: u64,
     max_time: u64,
 }
@@ -132,7 +132,7 @@ impl FuzzSignedResponse {
 
 #[derive(Arbitrary, Debug)]
 struct FuzzCertificate {
-    signature: [u8; 64],
+    signature: [u8; Signature::SIZE],
     delegation: FuzzDelegation,
 }
 
@@ -146,7 +146,7 @@ impl FuzzCertificate {
 
 #[derive(Arbitrary, Debug)]
 struct FuzzResponse {
-    signature: [u8; 64],
+    signature: [u8; Signature::SIZE],
     nonce: [u8; 32],
     path: FuzzMerklePath,
     srep: FuzzSignedResponse,

@@ -6,12 +6,15 @@ macro_rules! fixed_tag {
         pub struct $name([u8; $size]);
 
         impl $name {
+            /// Length of the tag's value in bytes
+            pub const SIZE: usize = $size;
+
             pub fn as_array(&self) -> &[u8; $size] {
                 &self.0
             }
         }
 
-        // `[u8; N]` implements `Default` only up to N = 32, and SIG is 64 bytes
+        // `[u8; N]` implements `Default` only up to N = 32, and SIG is longer
         impl Default for $name {
             fn default() -> Self {
                 Self([0u8; $size])

@@ -84,7 +84,7 @@ mod tests {
 
     #[test]
     fn test_make_srv_commitment() {
-        let key_bytes = [0x01u8; 32];
+        let key_bytes = [0x01u8; PublicKey::SIZE];
         let pub_key = PublicKey::from(key_bytes);
 
         let commitment1 = make_srv_commitment(&pub_key);

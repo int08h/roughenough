@@ -1,4 +1,4 @@
-use roughenough_protocol::tags::PublicKey;
+use roughenough_protocol::tags::{PublicKey, Signature};
 
 use crate::online::aws_lc_ed25519::KeyPair;
 use crate::seed::{BackendError, Seed, SeedBackend};
@@ -26,7 +26,7 @@ impl MemoryBackend {
 }
 
 impl SeedBackend for MemoryBackend {
-    fn sign(&mut self, data: &[u8]) -> Result<[u8; 64], BackendError> {
+    fn sign(&mut self, data: &[u8]) -> Result<Signature, BackendError> {
         Ok(self.key_pair.sign(data))
     }
 

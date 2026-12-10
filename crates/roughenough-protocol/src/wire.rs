@@ -3,6 +3,7 @@ use Error::{BufferTooSmall, UnexpectedMagic};
 use crate::cursor::ParseCursor;
 use crate::error::Error;
 use crate::error::Error::UnexpectedFraming;
+use crate::response::Response;
 
 /// Magic value 'ROUGHTIM' for framed Requests and Responses.
 pub const FRAME_MAGIC: u64 = 0x524f55474854494d;
@@ -10,10 +11,10 @@ pub const FRAME_MAGIC: u64 = 0x524f55474854494d;
 /// Overhead of framing: 8-byte magic + 4-byte length
 pub const FRAME_OVERHEAD: usize = 12;
 
-/// All Roughtime messages will be *at least* this many bytes. A Response message is always
-/// at least 404 bytes long and could be longer as the PATH and SREP values are variable-length.
+/// All Roughtime messages will be *at least* this many bytes: the length of the smallest
+/// Response. A Response can be longer as the PATH and SREP values are variable-length.
 /// Requests are at least 1024 bytes long.
-pub const MINIMUM_FRAME_SIZE: usize = 404;
+pub const MINIMUM_FRAME_SIZE: usize = Response::MIN_WIRE_SIZE;
 
 /// Implementations can serialize themselves into the Roughtime wire format
 pub trait ToWire {
@@ -115,10 +116,14 @@ pub trait FromFrame: FromWire {
 mod tests {
     use super::*;
     use crate::request::Request;
-    use crate::response::Response;
-
     const RFC_REQUEST: &[u8] = include_bytes!("../testdata/rfc-request.071039e5");
     const RFC_RESPONSE: &[u8] = include_bytes!("../testdata/rfc-response.path8.index2.4c16c619");
+
+    #[test]
+    fn minimum_frame_size_matches_the_rfc() {
+        // RFC 10049 section 5.2: SIG, NONC, TYPE, an empty PATH, SREP, CERT, and INDX
+        assert_eq!(MINIMUM_FRAME_SIZE, 404);
+    }
 
     #[test]
     fn from_frame_bytes_matches_from_frame() {

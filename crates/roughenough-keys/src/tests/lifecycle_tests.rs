@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use roughenough_common::clocksource::ClockSource;
-use roughenough_protocol::tags::ProtocolVersion;
+use roughenough_protocol::tags::{ProtocolVersion, Signature};
 
 use crate::longterm::LongTermIdentity;
 use crate::online::OnlineKey;
@@ -105,7 +105,7 @@ fn handle_request_at_validity_boundary() {
     // Then: Response should still be signed successfully
     assert_eq!(srep.root(), &merkle_root);
     assert_eq!(srep.midp(), start_time + 3599);
-    assert_ne!(sig.as_ref(), vec![0u8; 64]);
+    assert_ne!(sig, Signature::default());
 }
 
 #[test]

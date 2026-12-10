@@ -31,7 +31,10 @@ impl Default for Certificate {
 }
 
 impl Certificate {
-    const DELE_OFFSET: u32 = size_of::<Signature>() as u32;
+    /// Encoded length, summed from the fields for the reason given on [`Delegation::WIRE_SIZE`]
+    pub const WIRE_SIZE: usize = size_of::<Header2>() + Signature::SIZE + Delegation::WIRE_SIZE;
+
+    const DELE_OFFSET: u32 = Signature::SIZE as u32;
     const OFFSETS: [u32; 1] = [Self::DELE_OFFSET];
     const TAGS: [Tag; 2] = [Tag::SIG, Tag::DELE];
 
@@ -96,7 +99,7 @@ impl FromWire for Certificate {
 
 impl ToWire for Certificate {
     fn wire_size(&self) -> usize {
-        size_of::<Self>()
+        Self::WIRE_SIZE
     }
 
     fn to_wire(&self, cursor: &mut ParseCursor) -> Result<(), Error> {
@@ -119,7 +122,6 @@ impl Debug for Certificate {
 
 #[cfg(test)]
 mod tests {
-    use std::mem::size_of;
 
     use super::*;
 
@@ -142,7 +144,7 @@ mod tests {
         let cert1 = Certificate::default();
 
         let wire_size = cert1.wire_size();
-        assert_eq!(wire_size, size_of::<Certificate>());
+        assert_eq!(wire_size, Certificate::WIRE_SIZE);
 
         let mut buf = vec![0u8; wire_size];
         {

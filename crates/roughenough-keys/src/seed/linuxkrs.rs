@@ -195,7 +195,7 @@ fn load_seed(thread_key_ring: &KeyRing) -> Result<Seed, BackendError> {
 }
 
 impl SeedBackend for LinuxKrsBackend {
-    fn sign(&mut self, data: &[u8]) -> Result<[u8; 64], BackendError> {
+    fn sign(&mut self, data: &[u8]) -> Result<Signature, BackendError> {
         let data = data.to_vec();
         self.call(move |ring| {
             let seed = load_seed(ring)?;

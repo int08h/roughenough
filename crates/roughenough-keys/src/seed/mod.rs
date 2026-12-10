@@ -3,7 +3,7 @@ use std::fmt::{Debug, Display, Formatter};
 use clap::ValueEnum;
 #[cfg(all(target_os = "linux", feature = "online-linux-krs"))]
 use linux_keyutils::KeyError;
-use roughenough_protocol::tags::PublicKey;
+use roughenough_protocol::tags::{PublicKey, Signature};
 use zeroize::Zeroize;
 
 #[cfg(all(target_os = "linux", feature = "online-linux-krs"))]
@@ -26,7 +26,7 @@ pub use sshagent::SshAgentBackend;
 /// unauthorized access. A backend receives its seed when it is constructed and never hands it
 /// back.
 pub trait SeedBackend: Send {
-    fn sign(&mut self, data: &[u8]) -> Result<[u8; 64], BackendError>;
+    fn sign(&mut self, data: &[u8]) -> Result<Signature, BackendError>;
     fn public_key(&self) -> PublicKey;
 }
 

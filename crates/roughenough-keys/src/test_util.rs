@@ -23,5 +23,5 @@ pub(crate) fn assert_backend_signs(backend: &mut dyn SeedBackend) {
 
     let public_key = backend.public_key();
     let verifier = UnparsedPublicKey::new(&ED25519, public_key.as_ref());
-    verifier.verify(data, &signature).unwrap();
+    verifier.verify(data, signature.as_ref()).unwrap();
 }

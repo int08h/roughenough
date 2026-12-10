@@ -65,7 +65,7 @@ impl OnlineKey {
     }
 
     /// Retrieves the raw public key bytes associated with this OnlineKey.
-    pub fn public_key_bytes(&self) -> [u8; 32] {
+    pub fn public_key_bytes(&self) -> [u8; PublicKey::SIZE] {
         *self.key_pair.public_key().as_array()
     }
 
@@ -113,8 +113,7 @@ impl OnlineKey {
         srep.to_wire(&mut cursor)
             .expect("SREP serialization should not fail");
 
-        let sig_bytes: [u8; 64] = self.key_pair.sign(&self.signing_buf[..total_len]);
-        let sig = Signature::from(sig_bytes);
+        let sig = self.key_pair.sign(&self.signing_buf[..total_len]);
 
         (srep, sig)
     }

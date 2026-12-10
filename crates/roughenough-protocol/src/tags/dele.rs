@@ -19,7 +19,11 @@ pub struct Delegation {
 }
 
 impl Delegation {
-    const MINT_OFFSET: u32 = size_of::<PublicKey>() as u32;
+    /// Encoded length. Summed from the fields because the struct's in-memory size includes
+    /// alignment padding whenever the public key length is not a multiple of eight.
+    pub const WIRE_SIZE: usize = size_of::<Header3>() + PublicKey::SIZE + 2 * size_of::<u64>();
+
+    const MINT_OFFSET: u32 = PublicKey::SIZE as u32;
     const MAXT_OFFSET: u32 = Self::MINT_OFFSET + size_of::<u64>() as u32;
     const OFFSETS: [u32; 2] = [Self::MINT_OFFSET, Self::MAXT_OFFSET];
     const TAGS: [Tag; 3] = [Tag::PUBK, Tag::MINT, Tag::MAXT];
@@ -125,7 +129,7 @@ impl FromWire for Delegation {
 
 impl ToWire for Delegation {
     fn wire_size(&self) -> usize {
-        size_of::<Self>()
+        Self::WIRE_SIZE
     }
 
     fn to_wire(&self, cursor: &mut ParseCursor) -> Result<(), Error> {
@@ -153,7 +157,7 @@ mod tests {
     use super::*;
 
     fn test_dele() -> Delegation {
-        let pubk = PublicKey::from([0x42u8; 32]);
+        let pubk = PublicKey::from([0x42u8; PublicKey::SIZE]);
         Delegation::new(pubk, 1000, Duration::from_secs(500))
     }
 

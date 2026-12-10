@@ -6,7 +6,7 @@ use cryptoki::object::{Attribute, AttributeType, KeyType, ObjectClass, ObjectHan
 use cryptoki::session::{Session, UserType};
 use cryptoki::slot::Slot;
 use cryptoki::types::AuthPin;
-use roughenough_protocol::tags::PublicKey;
+use roughenough_protocol::tags::{PublicKey, Signature};
 use tracing::{debug, warn};
 
 use crate::seed::{BackendError, SeedBackend};
@@ -168,7 +168,7 @@ fn ed25519_from_ec_point(point: &[u8]) -> Result<[u8; 32], BackendError> {
 }
 
 impl SeedBackend for Pkcs11Backend {
-    fn sign(&mut self, data: &[u8]) -> Result<[u8; 64], BackendError> {
+    fn sign(&mut self, data: &[u8]) -> Result<Signature, BackendError> {
         debug!("signing {} bytes", data.len());
 
         let params = EddsaParams::new(Ed25519);
@@ -176,10 +176,11 @@ impl SeedBackend for Pkcs11Backend {
             .session
             .sign(&Mechanism::Eddsa(params), self.key_handle, data)?;
 
-        let len = sig.len();
-        sig.try_into().map_err(|_| {
+        Signature::try_from(sig.as_slice()).map_err(|_| {
             BackendError::NotSupported(format!(
-                "token returned a {len}-byte signature, expected 64"
+                "token returned a {}-byte signature, expected {}",
+                sig.len(),
+                Signature::SIZE
             ))
         })
     }

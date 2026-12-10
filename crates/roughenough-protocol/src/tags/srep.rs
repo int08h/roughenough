@@ -29,6 +29,14 @@ impl SignedResponse {
     /// to account for potential system latency and clock uncertainty. Also leap seconds suck.
     pub const DEFAULT_RADI_SECONDS: u32 = 5;
 
+    /// Encoded length of an SREP whose VERS holds a single version, the fewest allowed
+    pub const MIN_WIRE_SIZE: usize = size_of::<Header5>()
+        + size_of::<ProtocolVersion>()
+        + size_of::<u32>()
+        + size_of::<u64>()
+        + size_of::<ProtocolVersion>()
+        + MerkleRoot::SIZE;
+
     const RADI_OFFSET: u32 = size_of::<ProtocolVersion>() as u32;
     const MIDP_OFFSET: u32 = Self::RADI_OFFSET + (size_of::<u32>() as u32);
     const VERS_OFFSET: u32 = Self::MIDP_OFFSET + (size_of::<u64>() as u32);

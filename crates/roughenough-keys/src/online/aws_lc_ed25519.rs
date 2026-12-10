@@ -7,13 +7,17 @@
 
 use std::fmt::{Debug, Formatter};
 
-use roughenough_protocol::tags::PublicKey;
+use roughenough_protocol::tags::{PublicKey, Signature};
 use zeroize::Zeroizing;
 
 const PRIVATE_KEY_LEN: usize = 64;
 const PUBLIC_KEY_LEN: usize = 32;
 const SEED_LEN: usize = 32;
 const SIGNATURE_LEN: usize = 64;
+
+// The FFI calls below write exactly these lengths into the protocol's tag types
+const _: () = assert!(PublicKey::SIZE == PUBLIC_KEY_LEN);
+const _: () = assert!(Signature::SIZE == SIGNATURE_LEN);
 
 pub(crate) struct KeyPair {
     private_key: Zeroizing<[u8; PRIVATE_KEY_LEN]>,
@@ -59,7 +63,7 @@ impl KeyPair {
         unsafe_code,
         reason = "FFI into AWS-LC; invariants documented at the call site"
     )]
-    pub(crate) fn sign(&self, message: &[u8]) -> [u8; SIGNATURE_LEN] {
+    pub(crate) fn sign(&self, message: &[u8]) -> Signature {
         let mut signature = [0; SIGNATURE_LEN];
 
         // SAFETY: All pointers refer to live buffers of the lengths required by AWS-LC;
@@ -74,9 +78,8 @@ impl KeyPair {
             )
         };
 
-        (result == 1)
-            .then_some(signature)
-            .expect("Ed25519 signing failed")
+        assert_eq!(result, 1, "Ed25519 signing failed");
+        Signature::from(signature)
     }
 }
 
@@ -113,7 +116,7 @@ mod tests {
         let key_pair = KeyPair::from_seed(&seed);
 
         assert_eq!(key_pair.public_key().as_array(), &expected_public_key);
-        assert_eq!(key_pair.sign(b""), expected_signature);
+        assert_eq!(key_pair.sign(b"").as_array(), &expected_signature);
     }
 
     // Vector 1 signs the empty message; this one exercises the FFI message
@@ -131,7 +134,7 @@ mod tests {
         let key_pair = KeyPair::from_seed(&seed);
 
         assert_eq!(key_pair.public_key().as_array(), &expected_public_key);
-        assert_eq!(key_pair.sign(&[0xaf, 0x82]), expected_signature);
+        assert_eq!(key_pair.sign(&[0xaf, 0x82]).as_array(), &expected_signature);
     }
 
     #[test]

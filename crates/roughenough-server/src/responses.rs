@@ -6,8 +6,10 @@ use roughenough_merkle::{MerklePath, MerkleTree};
 use roughenough_protocol::cursor::ParseCursor;
 use roughenough_protocol::request::Request;
 use roughenough_protocol::response::Response;
-use roughenough_protocol::tags::{MerkleRoot, Nonce, ProtocolVersion, PublicKey};
-use roughenough_protocol::wire::ToFrame;
+use roughenough_protocol::tags::{
+    MerkleRoot, Nonce, ProtocolVersion, PublicKey, SupportedVersions,
+};
+use roughenough_protocol::wire::{FRAME_OVERHEAD, ToFrame};
 
 use crate::keysource::KeySource;
 use crate::metrics::types::ResponseMetrics;
@@ -15,10 +17,16 @@ use crate::metrics::types::ResponseMetrics;
 /// Serialization buffer for one framed response.
 pub(crate) const RESPONSE_BUF_SIZE: usize = 1024;
 
-// Largest framed response:
-//   12 (framing) + 56 (7-tag header) + 64 (SIG) + 32 (NONC) + 4 (TYPE)
-//   + 8 * 32 (PATH) + 120 (SREP with an 8-entry VERS) + 152 (CERT) + 4 (INDX)
-const MAX_FRAMED_RESPONSE_SIZE: usize = 700;
+/// Deepest PATH the server emits: a full batch of 255 requests has an 8-level tree
+const MAX_PATH_ELEMENTS: usize = 8;
+/// Most VERS entries a response's SREP can carry
+const MAX_VERS_ENTRIES: usize = SupportedVersions::MAX_VERSIONS;
+
+/// Largest framed response: the smallest response plus a full PATH and a full VERS
+const MAX_FRAMED_RESPONSE_SIZE: usize = FRAME_OVERHEAD
+    + Response::MIN_WIRE_SIZE
+    + MAX_PATH_ELEMENTS * roughenough_protocol::tags::MerklePath::ELEMENT_SIZE
+    + (MAX_VERS_ENTRIES - 1) * size_of::<ProtocolVersion>();
 const _: () = assert!(RESPONSE_BUF_SIZE >= MAX_FRAMED_RESPONSE_SIZE);
 
 #[derive(Debug)]
@@ -423,6 +431,7 @@ mod tests {
         response.set_srep(srep);
 
         assert_eq!(response.frame_size(), MAX_FRAMED_RESPONSE_SIZE);
+        assert_eq!(MAX_FRAMED_RESPONSE_SIZE, 700);
     }
 
     #[test]
