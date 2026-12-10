@@ -1,7 +1,7 @@
 use std::env;
 use std::path::Path;
 
-use roughenough_common::p384::{self, SCALAR_LEN, SigningKey};
+use roughenough_common::p384::{self, SCALAR_LEN};
 use roughenough_protocol::tags::{PublicKey, Signature};
 use ssh_agent_client_rs::Client;
 use ssh_encoding::Decode;
@@ -10,6 +10,7 @@ use ssh_key::private::EcdsaKeypair;
 use tracing::{debug, info};
 use zeroize::Zeroizing;
 
+use crate::online::keypair::KeyPair;
 use crate::seed::{BackendError, Seed, SeedBackend};
 
 /// SSH's name for the P-384 curve inside an `ecdsa-sha2-nistp384` key (RFC 5656 section 6.1)
@@ -40,11 +41,11 @@ impl SshAgentBackend {
         debug!("ssh-agent connected to agent: {}", path);
 
         let scalar = p384::scalar_from_seed(seed.expose());
-        let signing_key = SigningKey::from_scalar(&scalar)
+        let key_pair = KeyPair::from_scalar(&scalar)
             .expect("a scalar derived from a seed is a valid private key");
-        let public_key = PublicKey::from(*signing_key.public_key());
+        let public_key = key_pair.public_key();
 
-        let keypair = ssh_keypair(&scalar, &signing_key.uncompressed_public_key())?;
+        let keypair = ssh_keypair(&scalar, &key_pair.uncompressed_public_key())?;
         let mut private_key = PrivateKey::from(keypair);
         private_key.set_comment("roughenough-seed");
 
@@ -312,9 +313,10 @@ mod tests {
     #[test]
     fn converted_high_s_signature_normalizes_to_one_that_verifies() {
         // A signature in SSH form whose s was replaced by n - s, as an agent may return
-        let key = SigningKey::generate();
+        let key = KeyPair::generate();
+        let public_key = key.public_key();
         let message = b"delegation";
-        let low = key.sign(message);
+        let low = *key.sign(message).as_array();
         let mut high = low;
         p384::negate_s(&mut high);
 
@@ -325,10 +327,10 @@ mod tests {
 
         let mut fixed = fixed_from_ssh_signature(&blob).unwrap();
         assert!(!p384::is_low_s(&fixed));
-        assert!(p384::verify(key.public_key(), message, &fixed).is_err());
+        assert!(p384::verify(public_key.as_ref(), message, &fixed).is_err());
 
         p384::normalize_s(&mut fixed);
         assert_eq!(fixed, low);
-        assert_eq!(p384::verify(key.public_key(), message, &fixed), Ok(()));
+        assert_eq!(p384::verify(public_key.as_ref(), message, &fixed), Ok(()));
     }
 }

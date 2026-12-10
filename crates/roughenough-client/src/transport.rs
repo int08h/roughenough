@@ -211,7 +211,7 @@ pub(crate) mod testing {
     use std::net::SocketAddr;
 
     use roughenough_common::clocksource::ClockSource;
-    use roughenough_common::p384::SigningKey;
+    use roughenough_keys::seed::{MemoryBackend, SeedBackend};
     use roughenough_merkle::MerkleTree;
     use roughenough_protocol::request::Request;
     use roughenough_protocol::tags::{
@@ -230,18 +230,18 @@ pub(crate) mod testing {
 
     // Fixed seeds keep the long-term key stable across calls, so a client can be built with it
     // before any response exists.
-    fn long_term_key() -> SigningKey {
-        SigningKey::from_seed(&[0x11; 32])
+    fn long_term_key() -> MemoryBackend {
+        MemoryBackend::from_value(&[0x11; 32])
     }
 
-    fn online_key() -> SigningKey {
-        SigningKey::from_seed(&[0x22; 32])
+    fn online_key() -> MemoryBackend {
+        MemoryBackend::from_value(&[0x22; 32])
     }
 
     /// The long-term public key that signs every [`signed_response`]
     pub(crate) fn signed_response_key() -> PublicKey {
         let longterm = long_term_key();
-        PublicKey::from(*longterm.public_key())
+        longterm.public_key()
     }
 
     /// A framed response to `request_bytes` carrying `ver` and `vers`, built by hand rather than
@@ -266,8 +266,8 @@ pub(crate) mod testing {
         wire_vers: &[u32],
         greased: bool,
     ) -> (PublicKey, Vec<u8>) {
-        let longterm = long_term_key();
-        let online = online_key();
+        let mut longterm = long_term_key();
+        let mut online = online_key();
         let request = Request::from_frame_bytes(request_bytes).unwrap();
         let grease = |bytes: Vec<u8>, value: &[u8]| {
             if greased {
@@ -283,16 +283,19 @@ pub(crate) mod testing {
         let root = tree.compute_root();
 
         let mut dele = Delegation::default();
-        dele.set_pubk(PublicKey::from(*online.public_key()));
+        dele.set_pubk(online.public_key());
         dele.set_mint(0);
         dele.set_maxt(u64::MAX);
         let dele_bytes = grease(dele.as_bytes().unwrap(), &[0xcc; 4]);
 
         let mut to_sign = ver.dele_prefix().to_vec();
         to_sign.extend_from_slice(&dele_bytes);
-        let dele_sig = longterm.sign(&to_sign);
+        let dele_sig = longterm.sign(&to_sign).unwrap();
 
-        let cert_bytes = build_msg(&[(*b"SIG\x00", dele_sig.to_vec()), (*b"DELE", dele_bytes)]);
+        let cert_bytes = build_msg(&[
+            (*b"SIG\x00", dele_sig.as_ref().to_vec()),
+            (*b"DELE", dele_bytes),
+        ]);
 
         let mut srep = SignedResponse::default();
         srep.set_ver(ver);
@@ -309,10 +312,10 @@ pub(crate) mod testing {
 
         let mut to_sign = ver.srep_prefix().to_vec();
         to_sign.extend_from_slice(&srep_bytes);
-        let srep_sig = online.sign(&to_sign);
+        let srep_sig = online.sign(&to_sign).unwrap();
 
         let mut fields = vec![
-            (*b"SIG\x00", srep_sig.to_vec()),
+            (*b"SIG\x00", srep_sig.as_ref().to_vec()),
             (*b"NONC", request.nonc().as_ref().to_vec()),
             (*b"TYPE", 1u32.to_le_bytes().to_vec()),
             (*b"PATH", vec![]),

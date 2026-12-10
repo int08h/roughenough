@@ -97,26 +97,37 @@ mod tests {
 
     #[test]
     fn verify_with_context_rejects_wrong_context() {
-        let key_pair = p384::SigningKey::generate();
-        let public_key = key_pair.public_key();
+        use data_encoding::HEXLOWER;
+
+        // A key and its signature over "context-a" || "message", made with Python's
+        // `cryptography` package
+        let public_key = HEXLOWER
+            .decode(
+                b"02335a342b29c2e28cafcc43b29d5d37a15ee15f401d254efdbc578d9e9e1fc1\
+                  7e9d70e5ec606d15f63a2a43de201aa171000000",
+            )
+            .unwrap();
+        let signature = HEXLOWER
+            .decode(
+                b"95472200f84e33ff4a3255bfb217e5359b78bd57c9b5f66f139e13158e9968a7\
+                  7c222fff2bdd87a8d6973366d70e76211c851f0c16273179ac214349df753c17\
+                  6033113476b594f19b62a167a734d9c7c112a1351334d59d5118185daa28a6de",
+            )
+            .unwrap();
         let message = b"message";
 
-        let mut signed = b"context-a".to_vec();
-        signed.extend_from_slice(message);
-        let signature = key_pair.sign(&signed);
-
         assert!(verify_with_context(
-            public_key,
+            &public_key,
             b"context-a",
             message,
             &signature
         ));
         assert!(!verify_with_context(
-            public_key,
+            &public_key,
             b"context-b",
             message,
             &signature
         ));
-        assert!(!verify_with_context(public_key, b"", message, &signature));
+        assert!(!verify_with_context(&public_key, b"", message, &signature));
     }
 }

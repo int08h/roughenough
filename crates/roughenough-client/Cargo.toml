@@ -42,6 +42,7 @@ tracing-subscriber = { workspace = true }
 ureq = { workspace = true, features = ["json"], optional = true }
 
 [dev-dependencies]
+roughenough-keys = { workspace = true }
 roughenough-protocol = { workspace = true, features = ["test-utils"] }
 roughenough-server = { workspace = true, features = ["test-utils"] }
 # self-dependency: enables test-utils when building the binary's unit tests and

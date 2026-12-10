@@ -262,10 +262,11 @@ impl SeedBackend for Pkcs11Backend {
 
 #[cfg(all(test, feature = "online-pkcs11"))]
 mod test {
-    use roughenough_common::p384::{SCALAR_LEN, SigningKey};
+    use roughenough_common::p384::SCALAR_LEN;
     use roughenough_protocol::util::as_hex;
 
     use super::*;
+    use crate::online::keypair::KeyPair;
     use crate::test_util::{assert_backend_signs, enable_logging};
 
     const DEFAULT_SLOT_INDEX: usize = 0;
@@ -283,22 +284,25 @@ mod test {
 
     #[test]
     fn p384_from_ec_point_accepts_der_and_raw() {
-        let key = SigningKey::generate();
+        let key = KeyPair::generate();
         let uncompressed = key.uncompressed_public_key();
 
         let mut der = vec![0x04, 0x61];
         der.extend_from_slice(&uncompressed);
-        assert_eq!(&p384_from_ec_point(&der).unwrap(), key.public_key());
+        assert_eq!(
+            &p384_from_ec_point(&der).unwrap(),
+            key.public_key().as_array()
+        );
 
         assert_eq!(
             &p384_from_ec_point(&uncompressed).unwrap(),
-            key.public_key()
+            key.public_key().as_array()
         );
     }
 
     #[test]
     fn p384_from_ec_point_rejects_other_encodings() {
-        let key = SigningKey::generate();
+        let key = KeyPair::generate();
         let uncompressed = key.uncompressed_public_key();
 
         let mut der_with_trailing = vec![0x04, 0x61];
@@ -313,7 +317,8 @@ mod test {
         let ed25519_key = [7u8; 32];
 
         // The compressed form is valid SEC1 but not what tokens return for CKA_EC_POINT
-        let compressed = &key.public_key()[..49];
+        let public_key = key.public_key();
+        let compressed = &public_key.as_ref()[..49];
 
         let mut off_curve = uncompressed;
         off_curve[96] ^= 1;
@@ -341,12 +346,13 @@ mod test {
 
     #[test]
     fn high_s_token_output_is_normalized() {
-        let key = SigningKey::generate();
+        let key = KeyPair::generate();
         let message = b"delegation";
-        let low = key.sign(message);
+        let public_key = key.public_key();
+        let low = *key.sign(message).as_array();
         let mut high = low;
         p384::negate_s(&mut high);
-        assert!(p384::verify(key.public_key(), message, &high).is_err());
+        assert!(p384::verify(public_key.as_ref(), message, &high).is_err());
 
         let from_high = signature_from_token_output(&high).unwrap();
         let from_low = signature_from_token_output(&low).unwrap();
@@ -354,7 +360,7 @@ mod test {
         assert_eq!(from_high.as_array(), &low);
         assert_eq!(from_low.as_array(), &low);
         assert_eq!(
-            p384::verify(key.public_key(), message, from_high.as_ref()),
+            p384::verify(public_key.as_ref(), message, from_high.as_ref()),
             Ok(())
         );
     }

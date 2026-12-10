@@ -2832,6 +2832,7 @@ dependencies = [
  "libc",
  "roughenough-client",
  "roughenough-common",
+ "roughenough-keys",
  "roughenough-merkle",
  "roughenough-protocol",
  "roughenough-server",
