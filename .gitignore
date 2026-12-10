@@ -14,3 +14,4 @@ coverage.json
 
 # Local development tooling
 .junie/
+.scratch/
