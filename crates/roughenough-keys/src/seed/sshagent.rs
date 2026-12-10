@@ -170,6 +170,12 @@ impl SeedBackend for SshAgentBackend {
 
         // The agent does not apply the low-s rule; spec delta 5.3 lets the server do it
         p384::normalize_s(&mut fixed);
+
+        // A CERT that clients reject makes every response worthless, so a signature the
+        // agent got wrong must not leave this function
+        p384::verify(self.public_key.as_ref(), data, &fixed).map_err(|e| {
+            BackendError::NotSupported(format!("ssh-agent returned an unusable signature: {e}"))
+        })?;
         Ok(Signature::from(fixed))
     }
 

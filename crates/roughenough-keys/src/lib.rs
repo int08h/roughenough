@@ -1,4 +1,5 @@
-// The ssh-agent backend opts in explicitly for its `unsafe impl Send`.
+// Two modules opt in explicitly: the AWS-LC signer for its FFI calls and the ssh-agent
+// backend for its `unsafe impl Send`.
 #![deny(unsafe_code)]
 
 pub mod logging;

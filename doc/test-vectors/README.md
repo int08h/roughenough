@@ -23,7 +23,7 @@ anything else.**
 
 ```text
 $ python3 doc/test-vectors/check_vectors.py
-ok: 20 vectors checked
+ok: 21 vectors checked
 ```
 
 ECDSA signing here uses a random nonce, so a signer cannot be expected to reproduce the

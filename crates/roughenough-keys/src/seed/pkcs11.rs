@@ -252,7 +252,15 @@ impl SeedBackend for Pkcs11Backend {
             self.session
                 .sign(&Mechanism::Ecdsa, self.key_handle, message_digest.as_ref())?;
 
-        signature_from_token_output(&output)
+        let signature = signature_from_token_output(&output)?;
+
+        // A CERT that clients reject makes every response worthless, so a signature the
+        // token got wrong must not leave this function
+        let public_key = self.public_key();
+        p384::verify(public_key.as_ref(), data, signature.as_ref()).map_err(|e| {
+            BackendError::NotSupported(format!("token returned an unusable signature: {e}"))
+        })?;
+        Ok(signature)
     }
 
     fn public_key(&self) -> PublicKey {

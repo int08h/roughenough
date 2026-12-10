@@ -198,6 +198,9 @@ def main():
         x += 1
     off_curve = b"\x02" + x.to_bytes(48, "big") + b"\x00\x00\x00"
 
+    # 2^384 - 1 is above the field prime, so it is not a valid coordinate at all
+    oversized_x = b"\x02" + b"\xff" * 48 + b"\x00\x00\x00"
+
     negative = [
         {
             "name": "high-s: s replaced by n - s",
@@ -224,6 +227,13 @@ def main():
             "name": "x coordinate with no point on the curve",
             "reason": "key-not-on-curve",
             "public_key": off_curve.hex(),
+            "signed_bytes": base["signed_bytes"],
+            "signature": base["signature"],
+        },
+        {
+            "name": "x coordinate not less than the field prime",
+            "reason": "key-not-on-curve",
+            "public_key": oversized_x.hex(),
             "signed_bytes": base["signed_bytes"],
             "signature": base["signature"],
         },

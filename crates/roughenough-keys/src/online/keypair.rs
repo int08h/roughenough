@@ -356,14 +356,8 @@ mod tests {
 
         for (seed, expected_hex) in cases {
             let expected = unhex(expected_hex);
-            assert_eq!(
-                KeyPair::from_seed(&seed).public_key().as_ref(),
-                &expected[..]
-            );
-            assert_eq!(
-                KeyPair::from_seed(&seed).public_key().as_ref(),
-                &expected[..]
-            );
+            let key_pair = KeyPair::from_seed(&seed);
+            assert_eq!(key_pair.public_key().as_ref(), &expected[..]);
         }
     }
 

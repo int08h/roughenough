@@ -286,9 +286,8 @@ fn compressed_point(public_key: &[u8]) -> Result<&[u8], VerifyError> {
 /// Checks that `public_key` is a validly encoded key: the encoding rules and a point on the
 /// curve
 pub fn validate_public_key(public_key: &[u8]) -> Result<(), VerifyError> {
-    VerifyingKey::new(public_key)
-        .map(|_| ())
-        .map_err(|_| VerifyError::KeyNotOnCurve)
+    VerifyingKey::new(public_key)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -397,19 +396,28 @@ mod tests {
         assert_eq!(vectors.len(), 15);
 
         let mut accepted = 0;
+        let mut rejected_high_s = 0;
         for vector in &vectors {
             let message = unhex(vector.get("Msg"));
             let should_pass = vector.get("Result").starts_with('P');
 
             // NIST signatures predate the low-s rule; normalizing does not change validity
-            let mut signature = vector.signature();
+            let original = vector.signature();
+            let mut signature = original;
             normalize_s(&mut signature);
+
+            if !is_low_s(&original) {
+                let strict = verify(&vector.public_key(), &message, &original);
+                assert_eq!(strict, Err(VerifyError::HighS), "{}", vector.get("Result"));
+                rejected_high_s += 1;
+            }
 
             let result = verify(&vector.public_key(), &message, &signature);
             assert_eq!(result.is_ok(), should_pass, "{}", vector.get("Result"));
             accepted += usize::from(should_pass);
         }
         assert!(accepted > 0, "the file must contain passing vectors");
+        assert!(rejected_high_s > 0, "the file must contain high-s vectors");
     }
 
     #[test]
@@ -630,6 +638,28 @@ mod tests {
             );
         }
         assert_eq!(validate_public_key(&signed.public_key), Ok(()));
+    }
+
+    #[test]
+    fn key_validation_reports_the_rule_that_failed() {
+        let signed = signed_fixture();
+
+        let mut padded = signed.public_key;
+        padded[PUBLIC_KEY_LEN - 1] = 1;
+        assert_eq!(validate_public_key(&padded), Err(VerifyError::KeyPadding));
+
+        let mut uncompressed_prefix = signed.public_key;
+        uncompressed_prefix[0] = 0x04;
+        assert_eq!(
+            validate_public_key(&uncompressed_prefix),
+            Err(VerifyError::KeyPrefix(0x04))
+        );
+
+        let short = &signed.public_key[..COMPRESSED_POINT_LEN];
+        assert_eq!(
+            validate_public_key(short),
+            Err(VerifyError::KeyLength(COMPRESSED_POINT_LEN))
+        );
     }
 
     #[test]
