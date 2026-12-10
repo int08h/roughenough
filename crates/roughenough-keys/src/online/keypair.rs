@@ -273,6 +273,64 @@ mod tests {
         }
     }
 
+    fn published_vectors() -> serde_json::Value {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../doc/test-vectors/p384-vectors.json"
+        );
+        let text = std::fs::read_to_string(path).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn published_field<const N: usize>(vector: &serde_json::Value, name: &str) -> [u8; N] {
+        let text = vector[name].as_str().unwrap();
+        unhex(text).try_into().unwrap()
+    }
+
+    #[test]
+    fn published_key_encoding_vectors_match() {
+        let vectors = published_vectors();
+        let key_vectors = vectors["key_encoding"].as_array().unwrap();
+        assert!(!key_vectors.is_empty());
+
+        for vector in key_vectors {
+            let scalar: [u8; SCALAR_LEN] = published_field(vector, "private_scalar");
+            let expected: [u8; PublicKey::SIZE] = published_field(vector, "public_key");
+
+            let key_pair = KeyPair::from_scalar(&scalar).unwrap();
+            assert_eq!(
+                key_pair.public_key().as_ref(),
+                expected,
+                "{}",
+                vector["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn published_seed_derivation_vectors_match() {
+        let vectors = published_vectors();
+        let seed_vectors = vectors["seed_derivation"]["vectors"].as_array().unwrap();
+        assert!(!seed_vectors.is_empty());
+
+        for vector in seed_vectors {
+            let seed: [u8; SEED_LEN] = published_field(vector, "seed");
+            let expected_scalar: [u8; SCALAR_LEN] = published_field(vector, "private_scalar");
+            let expected_key: [u8; PublicKey::SIZE] = published_field(vector, "public_key");
+
+            let scalar = p384::scalar_from_seed(&seed);
+            assert_eq!(*scalar, expected_scalar, "{}", vector["name"]);
+
+            let key_pair = KeyPair::from_seed(&seed);
+            assert_eq!(
+                key_pair.public_key().as_ref(),
+                expected_key,
+                "{}",
+                vector["name"]
+            );
+        }
+    }
+
     // Expected keys computed independently with Python: HKDF from the `cryptography`
     // package, integer arithmetic for the reduction, and its P-384 point multiplication
     #[test]
