@@ -18,8 +18,19 @@ spec.
   a single Merkle tree, then builds responses in one loop over the pending
   requests: a response template (and one signature) is created lazily per
   distinct protocol version present in the batch, and each response differs
-  only in PATH, NONC, INDX. The server negotiates only version 1, so a
-  batch has one template; requests that do not offer version 1 are dropped.
+  only in PATH, NONC, INDX. The server negotiates only version 0x80000384
+  (the ECDSA P-384 variant, `doc/P384-SPEC-DELTA.md`), so a batch has one
+  template; requests that do not offer that version are dropped.
+- The one signature per batch is ECDSA P-384 over SHA-384, made by calling
+  AWS-LC directly (`crates/roughenough-keys/src/online/keypair.rs`). That
+  path makes no Rust-heap allocation; AWS-LC allocates and frees a few small
+  objects on the C heap per signature. The signature dominates a small
+  batch: about 52 us for a batch of 1 and about 112 us for a batch of 64.
+- A response is 500 bytes framed with an empty PATH and grows by 32 bytes
+  per PATH element. The server never sends a response larger than the
+  request, so a 1024-byte request can carry at most 16 PATH elements. A
+  batch holds at most 64 requests (the default), so PATH has at most 6
+  elements and the largest response is 692 bytes.
 - The client reconstructs the Merkle root from its own request and walks the 
   signature chain back to the server's long-term key, which it knows
   out-of-band.

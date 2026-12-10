@@ -317,11 +317,11 @@ fn rfc_then_experimental(count: u32) -> Vec<u32> {
 }
 
 #[test]
-fn vers_listing_13_versions_keeps_the_draft_version() {
+fn vers_listing_13_versions_keeps_the_recognized_version() {
     use roughenough_protocol::tags::ProtocolVersion;
 
-    // A server supporting version 1 and every draft advertises 1, 0x80000001,
-    // ..., 0x8000000c: the one draft this implementation recognizes is last
+    // Version 1 and twelve consecutive experimental versions: the one this
+    // implementation recognizes is last, past the eighth entry
     let framed = framed_with_vers(&rfc_then_experimental(13));
 
     let response = Response::from_frame_bytes(&framed).unwrap();

@@ -7,9 +7,16 @@ Roughenough is an implementation of the [Roughtime (RFC 10049)](https://www.rfc-
 secure time synchronization protocol. Roughenough provides both server and client components for cryptographically 
 verifiable time synchronization.
 
+> **This branch is experimental and does not implement RFC 10049.** It replaces Ed25519 with ECDSA P-384 and
+> speaks only version `0x80000384`, defined in [doc/P384-SPEC-DELTA.md](doc/P384-SPEC-DELTA.md) as a list of
+> differences from the RFC. Its client cannot query RFC 10049 servers, its server does not answer RFC 10049
+> clients, and long-term public keys are 52 bytes instead of 32. Test vectors are in
+> [doc/test-vectors](doc/test-vectors/README.md).
+
 ## Features
 
-- Full implementation of the Roughtime RFC 10049 specification
+- Roughtime as specified by RFC 10049, with the signature scheme changed to ECDSA P-384
+  ([doc/P384-SPEC-DELTA.md](doc/P384-SPEC-DELTA.md))
 - Command-line client with multiple output formats and server validation
 - Performance oriented batching UDP server 
 - Clients can (optionally) report malfeasance to a remote server for analysis
@@ -111,12 +118,6 @@ cargo run --bin roughenough_client -- roughtime.int08h.com 5319 --epoch  # Unix 
 cargo run --bin roughenough_client -- roughtime.int08h.com 5319 --zulu   # ISO 8601 UTC
 ```
 
-Offer draft version 0x8000000c as well as version 1 (see [Protocol Versions](#protocol-versions)):
-
-```bash
-cargo run --bin roughenough_client -- roughtime.example.com 5319 -P both
-```
-
 Query multiple servers from an RFC compliant JSON list:
 
 ```bash
@@ -128,13 +129,14 @@ no causality violation is found; otherwise it exits with status 1.
 
 ### Protocol Versions
 
-The server answers only Roughtime version 1 (RFC 10049) and ignores requests
-that do not offer it. Version 1 signatures use the RFC 10049 context strings,
-`"Roughtime v1 response signature"` and `"Roughtime v1 delegation signature"`.
+The server answers only version `0x80000384`, the experimental ECDSA P-384
+variant, and ignores requests that do not offer it, including RFC 10049
+version 1 requests. The client offers only that version. Signatures use the
+context strings `"Roughtime 0x80000384 response signature"` and
+`"Roughtime 0x80000384 delegation signature"`.
 
-The client offers version 1 by default. `-P both` offers version 1 and draft
-version 0x8000000c, and `-P 19` offers only the draft version. Draft responses
-are verified with the draft context strings (`"RoughTime v1 ..."`).
+In a server list, `publicKeyType` is `"ecdsa-p384"` and `publicKey` is the
+base64 of the 52-byte key. Lists with any other key type are rejected.
 
 ## Optional Features
 
@@ -160,7 +162,7 @@ See [doc/PROTECTION.md](doc/PROTECTION.md) for detailed information on seed prot
 #### Runtime Protection (Online Key Backends)
 
 - `online-linux-krs` (default): Store seed in Linux Kernel Keyring for runtime protection
-- `online-ssh-agent` Use SSH agent for seed storage and signing operations
+- `online-ssh-agent` Hold the long-term P-384 key in an SSH agent, which does the signing
 - `online-pkcs11` PKCS#11 hardware security module integration (Yubikey, HSM, etc)
 
 #### Long-term Protection (Seed Storage)

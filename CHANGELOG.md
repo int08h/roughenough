@@ -4,6 +4,29 @@
 
 ### Breaking
 
+- Experimental ECDSA P-384 variant, replacing RFC 10049 on this branch. All
+  signatures are ECDSA P-384 with SHA-384 and the only protocol version is
+  0x80000384; see `doc/P384-SPEC-DELTA.md`. Nothing here interoperates with
+  RFC 10049 version 1:
+  - SIG is 96 bytes (r || s, low-s required) and PUBK and long-term public
+    keys are 52 bytes (compressed point plus three zero bytes). The smallest
+    framed response is 500 bytes instead of 416
+  - Context strings are "Roughtime 0x80000384 response signature" and
+    "Roughtime 0x80000384 delegation signature"
+  - Server lists must have `publicKeyType` "ecdsa-p384"; other key types
+    are rejected
+  - Client: the `-P/--protocol` option is removed. Server: version 1 and
+    draft requests are ignored
+  - Keys: the seed stays 32 bytes and seed files and envelopes are
+    unchanged; the P-384 key is derived from the seed with HKDF-SHA-384
+    (provisional). The same seed now yields a different long-term public
+    key. The ssh-agent backend uses an `ecdsa-sha2-nistp384` key and the
+    PKCS#11 backend a secp384r1 key
+  - Signing costs about 51 us instead of 5 us and verifying about 145 us
+    instead of 22 us (medians, one machine); a batch of 64 takes about 1.7
+    times as long
+- Test vectors for the variant in `doc/test-vectors`, checked with an
+  independent library
 - Protocol: VER and VERS lists that repeat a version number or carry more
   than 32 version numbers are rejected (RFC 5.1.1, 5.2.5). Repeats were
   accepted before, and entries past the eighth were silently dropped. The

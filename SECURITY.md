@@ -14,8 +14,9 @@ I'll respond when I can and work on a fix as time permits.
 ## Security Notes
 
 ### Cryptography
-- Uses aws-lc-rs for Ed25519 signatures and SHA-512 hashing
-- Follows the Roughtime specification, RFC 10049
+- Uses AWS-LC (through aws-lc-rs and aws-lc-sys) for ECDSA P-384 signatures and SHA-512 hashing
+- This branch is an experimental variant of Roughtime: RFC 10049 with the changes in
+  `doc/P384-SPEC-DELTA.md`. It has had no external review.
 
 ### Key Protection
 Online keys have multiple options for secure storage:

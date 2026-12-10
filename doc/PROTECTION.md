@@ -1,6 +1,11 @@
 # Long-Term Seed Protection
 
 A 32-byte blob of uniformly random data is the "seed" used to derive the keys that form the server's long-term identity.
+The long-term key is an ECDSA P-384 key. Its private scalar is derived from the seed: HKDF-SHA-384 (empty salt, info
+`roughenough p384 seed to scalar v1`) expands the seed to 72 bytes, which are read as a big-endian integer `v`, and the
+scalar is `(v mod (n - 1)) + 1`, where `n` is the order of the curve. This derivation is provisional: it keeps seed files
+the same size and format as before, but a 32-byte seed holds less entropy than a P-384 scalar, and the derivation may
+change. It is specific to this implementation and not part of the protocol. Test vectors are in `doc/test-vectors`.
 Protection of the seed is concerned with ensuring the plaintext seed bytes are never persisted (written to disk/storage)
 in the clear, purposely or accidentally (a log file, for example).
 
@@ -54,7 +59,14 @@ When the seed is required (e.g. generating a new OnlineKey):
   overwritten.
 * The `ssh-agent` backend makes an IPC call (over a Unix domain socket) to an `ssh-agent` process local to the server
   with the bytes to be signed and the `ssh-agent` does the signing. The seed contents are never present in the server's
-  address space (precisely: not after startup, when the seed is loaded into the ssh-agent).
+  address space (precisely: not after startup, when the P-384 key derived from the seed is loaded into the ssh-agent
+  as an `ecdsa-sha2-nistp384` key).
+
+ECDSA needs a secret random value for every signature, and a repeated or predictable one reveals the private key. With
+the `KRS` backend the server signs with AWS-LC, which mixes the private key and the message into its random generator's
+input. With the `ssh-agent` and `pkcs11` backends the agent or token generates that value, and the server cannot check
+how. The quality of the device's random number generator is the operator's responsibility. The server normalizes every
+signature to the low-s form the protocol requires, whichever backend made it.
 
 The `ssh-agent` backend is probably the more "secure" choice, however it introduces complexity by requiring operation
 and maintenance of an `ssh-agent` process. The KRS backend has the benefit that "it just works" and is a good choice 

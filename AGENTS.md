@@ -4,7 +4,9 @@ Guidance for AI agents working with this repository.
 
 ## Project Overview
 
-Rust implementation of the Roughtime protocol -- a cryptographic time synchronization protocol providing authenticated timestamps with proof against server malfeasance. Includes client and server components. Strives to comply with RFC 10049 (see `doc/RFC-10049.txt`).
+Rust implementation of the Roughtime protocol -- a cryptographic time synchronization protocol providing authenticated timestamps with proof against server malfeasance. Includes client and server components.
+
+This branch is experimental and deliberately deviates from RFC 10049 (`doc/RFC-10049.txt`): signatures are ECDSA P-384 instead of Ed25519, and the only version spoken is 0x80000384. `doc/P384-SPEC-DELTA.md` lists every difference; everything it does not mention follows the RFC. `doc/test-vectors/` has vectors for the variant.
 
 ## Architecture
 
@@ -55,7 +57,7 @@ Comments explain **why**, not what. Do not narrate code or duplicate names in En
 - Include Cargo.lock changes in commits when dependencies change
 - Do not include "committed by Claude" language in commit messages
 - Use todo lists for complex tasks
-- Reference `doc/RFC-10049.txt` for protocol questions
+- Reference `doc/RFC-10049.txt` for protocol questions, and `doc/P384-SPEC-DELTA.md` for signatures, keys, versions, and sizes
 - Reference `doc/PROTECTION.md` for key management questions
 - Reference `doc/BPF-FILTER.md` for the Linux socket filter and how to test it
 - Reference `doc/RELEASE-CHECKLIST.md` when preparing a release

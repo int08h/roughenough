@@ -168,7 +168,11 @@ ECDSA P-384 is not quantum resistant. This version offers no protection against 
 
 This version does not interoperate with version 1 intentionally. A version 1 client cannot verify these responses, and a client of this version cannot verify version 1 responses. The different version number, context strings, and key type string are intended to make such a mismatch fail cleanly.
 
-## 10. References
+## 10. Test Vectors
+
+Test vectors for this version are published with the reference implementation in `doc/test-vectors`: public key encodings, SRV values, delegation and response signatures with the exact bytes signed, two complete exchanges, and inputs a verifier must reject. This section is informative.
+
+## 11. References
 
 - RFC 10049: Roughtime: A Protocol for Rough Time Synchronization.
 - FIPS 186-5: Digital Signature Standard (DSS).

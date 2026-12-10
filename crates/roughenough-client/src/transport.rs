@@ -407,7 +407,7 @@ pub(crate) mod testing {
 
             let mut ctx = self.ctx.borrow_mut();
             let version = ProtocolVersion::negotiate(request.ver().versions())
-                .expect("mock got a request offering version 1");
+                .expect("mock got a request offering the supported version");
             ctx.response_handler
                 .add_request(&frame, request, version, test_addr());
 
