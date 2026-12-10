@@ -6,3 +6,4 @@
 pub mod clocksource;
 pub mod crypto;
 pub mod encoding;
+pub mod p384;
