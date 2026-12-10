@@ -17,7 +17,8 @@ use crate::metrics::types::ResponseMetrics;
 /// Serialization buffer for one framed response.
 pub(crate) const RESPONSE_BUF_SIZE: usize = 1024;
 
-/// Deepest PATH the server emits: a full batch of 255 requests has an 8-level tree
+/// Deepest PATH a response can carry: `ResponseHandler::new` takes a batch size up to 255,
+/// whose tree has 8 levels
 const MAX_PATH_ELEMENTS: usize = 8;
 /// Most VERS entries a response's SREP can carry
 const MAX_VERS_ENTRIES: usize = SupportedVersions::MAX_VERSIONS;
@@ -243,7 +244,7 @@ mod tests {
         let nonce = Nonce::from([nonce; 32]);
         let request = Request::new(&nonce);
         let request_bytes = request.as_frame_bytes().unwrap();
-        responder.add_request(&request_bytes, request, ProtocolVersion::RFC, addr);
+        responder.add_request(&request_bytes, request, ProtocolVersion::P384, addr);
     }
 
     fn drain(responder: &mut ResponseHandler) -> Vec<(SocketAddr, Response)> {
@@ -382,7 +383,7 @@ mod tests {
         assert_eq!(batch2[0].srep().root(), batch2[1].srep().root());
 
         for response in batch1.iter().chain(&batch2) {
-            assert_eq!(*response.srep().ver(), ProtocolVersion::RFC);
+            assert_eq!(*response.srep().ver(), ProtocolVersion::P384);
         }
 
         assert_eq!(batch1[0].nonc(), &Nonce::from([1u8; 32]));
@@ -424,14 +425,14 @@ mod tests {
         let path = roughenough_protocol::tags::MerklePath::try_from(path_bytes.as_slice()).unwrap();
 
         let mut srep = SignedResponse::default();
-        srep.set_vers(&SupportedVersions::new(&[ProtocolVersion::DRAFT; 8]));
+        srep.set_vers(&SupportedVersions::new(&[ProtocolVersion::P384; 8]));
 
         let mut response = Response::default();
         response.set_path(path);
         response.set_srep(srep);
 
         assert_eq!(response.frame_size(), MAX_FRAMED_RESPONSE_SIZE);
-        assert_eq!(MAX_FRAMED_RESPONSE_SIZE, 700);
+        assert_eq!(MAX_FRAMED_RESPONSE_SIZE, 784);
     }
 
     #[test]

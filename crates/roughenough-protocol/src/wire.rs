@@ -116,33 +116,35 @@ pub trait FromFrame: FromWire {
 mod tests {
     use super::*;
     use crate::request::Request;
-    const RFC_REQUEST: &[u8] = include_bytes!("../testdata/rfc-request.071039e5");
-    const RFC_RESPONSE: &[u8] = include_bytes!("../testdata/rfc-response.path8.index2.4c16c619");
+    const RECORDED_REQUEST: &[u8] = include_bytes!("../testdata/p384-request.104172a3");
+    const RECORDED_RESPONSE: &[u8] =
+        include_bytes!("../testdata/p384-response.path6.index2.4c16c619");
 
     #[test]
-    fn minimum_frame_size_matches_the_rfc() {
-        // RFC 10049 section 5.2: SIG, NONC, TYPE, an empty PATH, SREP, CERT, and INDX
-        assert_eq!(MINIMUM_FRAME_SIZE, 404);
+    fn minimum_frame_size_matches_the_spec() {
+        // SIG, NONC, TYPE, an empty PATH, SREP, CERT, and INDX: the 404 bytes of RFC 10049
+        // section 5.2 plus 32 for each of the two signatures and 20 for PUBK
+        assert_eq!(MINIMUM_FRAME_SIZE, 488);
     }
 
     #[test]
     fn from_frame_bytes_matches_from_frame() {
-        let mut buf = RFC_REQUEST.to_vec();
+        let mut buf = RECORDED_REQUEST.to_vec();
         let mut cursor = ParseCursor::new(&mut buf);
         let expected = Request::from_frame(&mut cursor).unwrap();
-        let parsed = Request::from_frame_bytes(RFC_REQUEST).unwrap();
+        let parsed = Request::from_frame_bytes(RECORDED_REQUEST).unwrap();
         assert_eq!(parsed, expected);
 
-        let mut buf = RFC_RESPONSE.to_vec();
+        let mut buf = RECORDED_RESPONSE.to_vec();
         let mut cursor = ParseCursor::new(&mut buf);
         let expected = Response::from_frame(&mut cursor).unwrap();
-        let parsed = Response::from_frame_bytes(RFC_RESPONSE).unwrap();
+        let parsed = Response::from_frame_bytes(RECORDED_RESPONSE).unwrap();
         assert_eq!(parsed, expected);
     }
 
     #[test]
     fn from_frame_bytes_rejects_bad_magic() {
-        let mut bytes = RFC_RESPONSE.to_vec();
+        let mut bytes = RECORDED_RESPONSE.to_vec();
         bytes[0] ^= 0xff;
 
         let result = Response::from_frame_bytes(&bytes);

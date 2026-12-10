@@ -1,7 +1,8 @@
 use crate::tags::fixed_tag::fixed_tag;
 
-/// RFC 5.2.6: The PUBK tag MUST contain a temporary 32-byte Ed25519 public key.
-const SIZE: usize = 32;
+/// Spec delta 6: a PUBK tag value is a 52-byte P-384 public key, the 49-byte SEC1
+/// compressed point followed by three zero bytes.
+const SIZE: usize = 52;
 
 fixed_tag! {
     PublicKey, SIZE, "PUBK"

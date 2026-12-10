@@ -15,10 +15,11 @@ fn main() {
 }
 
 /// Wire bytes of a version list: version 1 followed by `count - 1` consecutive
-/// experimental versions starting at 0x80000001. Strictly ascending, and from
-/// 13 entries on it includes the draft version 0x8000000c.
+/// experimental versions ending at 0x80000384, the one version this implementation
+/// recognizes. Strictly ascending.
 fn version_list_bytes(count: usize) -> Vec<u8> {
-    let experimental = (0..count as u32 - 1).map(|i| 0x8000_0001 + i);
+    let count = count as u32;
+    let experimental = (0..count - 1).map(|i| 0x8000_0384 - (count - 2) + i);
     std::iter::once(1u32)
         .chain(experimental)
         .flat_map(u32::to_le_bytes)
@@ -30,7 +31,7 @@ mod request {
 
     #[divan::bench(min_time = 0.250)]
     fn parse(bencher: Bencher) {
-        let raw = &include_bytes!("../testdata/rfc-request.071039e5");
+        let raw = &include_bytes!("../testdata/p384-request.104172a3");
 
         bencher
             .counter(BytesCount::new(raw.len()))
@@ -87,7 +88,7 @@ mod response {
 
     #[divan::bench(min_time = 0.250)]
     fn parse_path0(bencher: Bencher) {
-        let raw = &include_bytes!("../testdata/rfc-response.071039e5");
+        let raw = &include_bytes!("../testdata/p384-response.104172a3");
 
         bencher
             .counter(BytesCount::new(raw.len()))
@@ -99,8 +100,8 @@ mod response {
     }
 
     #[divan::bench(min_time = 0.250)]
-    fn parse_path8(bencher: Bencher) {
-        let raw = &include_bytes!("../testdata/rfc-response.path8.index2.4c16c619");
+    fn parse_path6(bencher: Bencher) {
+        let raw = &include_bytes!("../testdata/p384-response.path6.index2.4c16c619");
 
         bencher
             .counter(BytesCount::new(raw.len()))
@@ -111,9 +112,9 @@ mod response {
             })
     }
 
-    /// The RFC response with its VERS list replaced by `count` entries
+    /// The recorded response with its VERS list replaced by `count` entries
     fn response_with_vers(count: usize) -> Vec<u8> {
-        let framed = include_bytes!("../testdata/rfc-response.071039e5");
+        let framed = include_bytes!("../testdata/p384-response.104172a3");
         let msg = &framed[12..];
 
         let srep = parse_entries(msg)

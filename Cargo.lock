@@ -2887,6 +2887,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ssh-agent-client-rs",
+ "ssh-encoding",
  "ssh-key",
  "thiserror",
  "tokio",
@@ -2940,6 +2941,7 @@ name = "roughenough-server"
 version = "2.3.0"
 dependencies = [
  "clap",
+ "data-encoding",
  "divan",
  "libc",
  "mio",

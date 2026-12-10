@@ -412,7 +412,7 @@ mod tests {
 
     #[test]
     fn request_carries_configured_versions() {
-        let versions = [ProtocolVersion::RFC];
+        let versions = [ProtocolVersion::P384];
         let client = Client::builder(test_addr())
             .versions(&versions)
             .build()
@@ -483,46 +483,50 @@ mod tests {
 
     #[test]
     fn query_rejects_vers_without_ver() {
-        let client = client_answered_with(ProtocolVersion::RFC, &[ProtocolVersion::DRAFT]);
+        let client = client_answered_with(ProtocolVersion::P384, &[ProtocolVersion::RFC]);
 
+        // With one recognized version, a VERS that omits VER lists nothing this client
+        // knows, which the parser already refuses
         match client.query() {
-            Err(ClientError::ValidationFailed(ValidationError::VerNotInVers { .. })) => {}
-            other => panic!("expected VerNotInVers, got {other:?}"),
+            Err(ClientError::ValidationFailed(ValidationError::InvalidMessage(
+                roughenough_protocol::error::Error::NoSupportedVersions,
+            ))) => {}
+            other => panic!("expected NoSupportedVersions, got {other:?}"),
         }
 
-        let client = client_answered_with(ProtocolVersion::RFC, &[ProtocolVersion::RFC]);
+        let client = client_answered_with(ProtocolVersion::P384, &[ProtocolVersion::P384]);
         let result = client.query();
         assert!(result.is_ok(), "expected Ok, got {result:?}");
     }
 
     #[test]
     fn test_decode_key_hex_lower() {
-        let key_hex = "0101010101010101010101010101010101010101010101010101010101010101";
+        let key_hex = "01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101";
         let result = try_decode_key(key_hex).unwrap();
-        assert_eq!(result.as_ref(), &[0x01u8; 32]);
+        assert_eq!(result.as_ref(), &[0x01u8; 52]);
     }
 
     #[test]
     fn test_decode_key_hex_upper() {
-        let key_hex = "0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A";
+        let key_hex = "0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A";
         let result = try_decode_key(key_hex).unwrap();
-        assert_eq!(result.as_ref(), &[0x0au8; 32]);
+        assert_eq!(result.as_ref(), &[0x0au8; 52]);
     }
 
     #[test]
     fn test_decode_key_base64() {
-        // 32 bytes of 0x42
-        let key_b64 = "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=";
+        // 52 bytes of 0x42
+        let key_b64 = "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQg==";
         let result = try_decode_key(key_b64).unwrap();
-        assert_eq!(result.as_ref(), &[0x42u8; 32]);
+        assert_eq!(result.as_ref(), &[0x42u8; 52]);
     }
 
     #[test]
     fn test_decode_key_base64_nopad() {
-        // 32 bytes of 0x42 without padding
-        let key_b64 = "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI";
+        // 52 bytes of 0x42 without padding
+        let key_b64 = "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQg";
         let result = try_decode_key(key_b64).unwrap();
-        assert_eq!(result.as_ref(), &[0x42u8; 32]);
+        assert_eq!(result.as_ref(), &[0x42u8; 52]);
     }
 
     #[test]
@@ -533,6 +537,20 @@ mod tests {
             result,
             Err(DecodeError {
                 position: 8,
+                kind: DecodeKind::Length
+            })
+        ));
+    }
+
+    #[test]
+    fn test_decode_key_of_ed25519_length_is_rejected() {
+        // A 32-byte RFC 10049 key cannot be used with this variant
+        let key_b64 = "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=";
+        let result = try_decode_key(key_b64);
+        assert!(matches!(
+            result,
+            Err(DecodeError {
+                position: 32,
                 kind: DecodeKind::Length
             })
         ));

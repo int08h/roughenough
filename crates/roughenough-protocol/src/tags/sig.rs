@@ -1,7 +1,8 @@
 use crate::tags::fixed_tag::fixed_tag;
 
-/// RFC 5.2.1: A SIG tag value is a 64-byte Ed25519 signature.
-const SIZE: usize = 64;
+/// Spec delta 5.2: a SIG tag value is a 96-byte ECDSA P-384 signature, the integers `r`
+/// and `s` as 48-byte big-endian values.
+const SIZE: usize = 96;
 
 fixed_tag! {
     Signature, SIZE, "SIG"

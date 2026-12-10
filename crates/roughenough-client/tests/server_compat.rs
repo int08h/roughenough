@@ -34,7 +34,7 @@ fn single_request_validation() {
     let request_bytes = request.as_frame_bytes().unwrap();
     test_context
         .response_handler
-        .add_request(&request_bytes, request, ProtocolVersion::RFC, addr);
+        .add_request(&request_bytes, request, ProtocolVersion::P384, addr);
 
     let mut responses = Vec::new();
     test_context
@@ -48,8 +48,8 @@ fn single_request_validation() {
     assert_eq!(*response_addr, addr);
 
     let response = Response::from_frame_bytes(response_bytes).unwrap();
-    assert_eq!(*response.srep().ver(), ProtocolVersion::RFC);
-    assert_eq!(response.srep().vers().versions(), &[ProtocolVersion::RFC]);
+    assert_eq!(*response.srep().ver(), ProtocolVersion::P384);
+    assert_eq!(response.srep().vers().versions(), &[ProtocolVersion::P384]);
 
     let pub_key = test_context.key_source.public_key();
 
@@ -73,7 +73,7 @@ fn large_batch_validation() {
         test_context.response_handler.add_request(
             &request_bytes,
             request,
-            ProtocolVersion::RFC,
+            ProtocolVersion::P384,
             addr,
         );
     }

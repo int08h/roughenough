@@ -51,6 +51,7 @@ tracing-subscriber = { workspace = true }
 libc = { workspace = true }
 
 [dev-dependencies]
+data-encoding = { workspace = true }
 divan = { workspace = true }
 # percentiles bench: times a full client-side response validation
 roughenough-client = { workspace = true }

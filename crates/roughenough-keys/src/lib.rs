@@ -1,4 +1,4 @@
-// The two FFI wrapper methods in online::aws_lc_ed25519 opt in explicitly.
+// The ssh-agent backend opts in explicitly for its `unsafe impl Send`.
 #![deny(unsafe_code)]
 
 pub mod logging;
@@ -22,7 +22,7 @@ mod tests {
     use roughenough_protocol::wire::ToWire;
 
     use crate::longterm::LongTermIdentity;
-    use crate::online::aws_lc_ed25519::KeyPair;
+    use crate::online::keypair::KeyPair;
     use crate::seed::MemoryBackend;
 
     mod lifecycle_tests;
@@ -74,12 +74,12 @@ mod tests {
         let mut olk = ltk.make_online_key(&clock, Duration::from_secs(60));
 
         let merkle_root = MerkleRoot::default();
-        let (srep, sig) = olk.make_srep(ProtocolVersion::RFC, &merkle_root);
+        let (srep, sig) = olk.make_srep(ProtocolVersion::P384, &merkle_root);
 
         assert_eq!(srep.root(), &merkle_root);
         assert_eq!(srep.midp(), clock.epoch_seconds());
         assert_eq!(srep.radi(), 5);
-        assert_eq!(srep.ver(), &ProtocolVersion::RFC);
+        assert_eq!(srep.ver(), &ProtocolVersion::P384);
         // RFC 5.2.5: VERS lists the versions the server advertises
         let expected_vers = SupportedVersions::from(ProtocolVersion::ADVERTISED.as_ref());
         assert_eq!(srep.vers(), &expected_vers);
@@ -87,19 +87,23 @@ mod tests {
         let srep_bytes = srep.as_bytes().expect("SREP serialization should not fail");
         assert!(verify_with_context(
             olk.public_key().as_ref(),
-            ProtocolVersion::RFC.srep_prefix(),
+            ProtocolVersion::P384.srep_prefix(),
             &srep_bytes,
             sig.as_ref()
         ));
     }
 
     #[test]
-    fn version_one_signatures_use_rfc_context_strings() {
+    fn signatures_use_the_variant_context_strings_not_the_rfc_ones() {
+        // RFC 10049 5.2.1 and 5.2.6
+        const RFC_SREP_PREFIX: &[u8] = b"Roughtime v1 response signature\x00";
+        const RFC_DELE_PREFIX: &[u8] = b"Roughtime v1 delegation signature\x00";
+
         let mut ltk = generate_ltk();
         let now = ClockSource::System.epoch_seconds();
         let clock = ClockSource::new_mock(now);
         let mut olk = ltk.make_online_key(&clock, Duration::from_secs(60));
-        let (srep, sig) = olk.make_srep(ProtocolVersion::RFC, &MerkleRoot::default());
+        let (srep, sig) = olk.make_srep(ProtocolVersion::P384, &MerkleRoot::default());
 
         let srep_bytes = srep.as_bytes().expect("SREP serialization should not fail");
         let dele_bytes = olk
@@ -109,30 +113,34 @@ mod tests {
             .expect("DELE serialization should not fail");
         let ltk_pubk = ltk.public_key_bytes();
 
-        for (version, expected) in [
-            (ProtocolVersion::RFC, true),
-            (ProtocolVersion::DRAFT, false),
+        for (srep_prefix, dele_prefix, expected) in [
+            (
+                ProtocolVersion::P384.srep_prefix(),
+                ProtocolVersion::P384.dele_prefix(),
+                true,
+            ),
+            (RFC_SREP_PREFIX, RFC_DELE_PREFIX, false),
         ] {
             assert_eq!(
                 verify_with_context(
                     olk.public_key().as_ref(),
-                    version.srep_prefix(),
+                    srep_prefix,
                     &srep_bytes,
                     sig.as_ref()
                 ),
                 expected,
-                "SREP with {version:?} context string"
+                "SREP with context string {srep_prefix:?}"
             );
 
             assert_eq!(
                 verify_with_context(
                     &ltk_pubk,
-                    version.dele_prefix(),
+                    dele_prefix,
                     &dele_bytes,
                     olk.cert().sig().as_ref()
                 ),
                 expected,
-                "DELE with {version:?} context string"
+                "DELE with context string {dele_prefix:?}"
             );
         }
     }

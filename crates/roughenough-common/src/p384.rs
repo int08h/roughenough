@@ -22,22 +22,25 @@ pub const SIGNATURE_LEN: usize = 96;
 /// Length of the seed a key is derived from
 pub const SEED_LEN: usize = 32;
 
-const SCALAR_LEN: usize = 48;
+/// Length of a private scalar, and of each of r and s
+pub const SCALAR_LEN: usize = 48;
 const COMPRESSED_POINT_LEN: usize = 1 + SCALAR_LEN;
+/// Length of a SEC1 uncompressed point: `0x04 || X || Y`
+pub const UNCOMPRESSED_POINT_LEN: usize = 1 + 2 * SCALAR_LEN;
 const WIDE_LEN: usize = 72;
 
 /// Fixed HKDF `info` for [`SigningKey::from_seed`]. Changing it changes every derived key.
 const SEED_LABEL: &[u8] = b"roughenough p384 seed to scalar v1";
 
 /// n, the order of the P-384 base point
-const ORDER: [u8; SCALAR_LEN] = [
+pub const ORDER: [u8; SCALAR_LEN] = [
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xc7, 0x63, 0x4d, 0x81, 0xf4, 0x37, 0x2d, 0xdf,
     0x58, 0x1a, 0x0d, 0xb2, 0x48, 0xb0, 0xa7, 0x7a, 0xec, 0xec, 0x19, 0x6a, 0xcc, 0xc5, 0x29, 0x73,
 ];
 
 /// floor(n / 2), the largest `s` a signature may carry
-const HALF_ORDER: [u8; SCALAR_LEN] = [
+pub const HALF_ORDER: [u8; SCALAR_LEN] = [
     0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xe3, 0xb1, 0xa6, 0xc0, 0xfa, 0x1b, 0x96, 0xef,
     0xac, 0x0d, 0x06, 0xd9, 0x24, 0x58, 0x53, 0xbd, 0x76, 0x76, 0x0c, 0xb5, 0x66, 0x62, 0x94, 0xb9,
@@ -92,17 +95,7 @@ impl SigningKey {
     /// seed holds less entropy than a P-384 scalar, so this choice is provisional and will be
     /// revisited.
     pub fn from_seed(seed: &[u8; SEED_LEN]) -> SigningKey {
-        let mut wide = Zeroizing::new([0u8; WIDE_LEN]);
-        let salt = Salt::new(HKDF_SHA384, &[]);
-        let pseudorandom_key = salt.extract(seed);
-        let output = pseudorandom_key
-            .expand(&[SEED_LABEL], WideLen)
-            .expect("72 bytes is within the HKDF-SHA-384 output limit");
-        output
-            .fill(wide.as_mut())
-            .expect("output buffer matches the requested length");
-
-        let scalar = scalar_from_wide(&wide);
+        let scalar = scalar_from_seed(seed);
         SigningKey::from_scalar(&scalar).expect("a scalar in [1, n - 1] is a valid private key")
     }
 
@@ -128,14 +121,9 @@ impl SigningKey {
     }
 
     fn from_key_pair(key_pair: EcdsaKeyPair) -> SigningKey {
-        // 0x04 || X || Y
         let uncompressed = key_pair.public_key().as_ref();
-        let x = &uncompressed[1..1 + SCALAR_LEN];
-        let y_is_odd = uncompressed[uncompressed.len() - 1] & 1 == 1;
-
-        let mut public_key = [0u8; PUBLIC_KEY_LEN];
-        public_key[0] = if y_is_odd { 0x03 } else { 0x02 };
-        public_key[1..COMPRESSED_POINT_LEN].copy_from_slice(x);
+        let public_key = public_key_from_uncompressed(uncompressed)
+            .expect("the library's own public key is a valid uncompressed point");
 
         SigningKey {
             key_pair,
@@ -145,6 +133,13 @@ impl SigningKey {
 
     pub fn public_key(&self) -> &[u8; PUBLIC_KEY_LEN] {
         &self.public_key
+    }
+
+    /// The public key as a SEC1 uncompressed point, the form SSH and PKCS#11 exchange
+    pub fn uncompressed_public_key(&self) -> [u8; UNCOMPRESSED_POINT_LEN] {
+        let mut point = [0u8; UNCOMPRESSED_POINT_LEN];
+        point.copy_from_slice(self.key_pair.public_key().as_ref());
+        point
     }
 
     /// Signs `message` (hashed with SHA-384) and returns the low-s signature.
@@ -188,6 +183,43 @@ impl KeyType for WideLen {
     fn len(&self) -> usize {
         WIDE_LEN
     }
+}
+
+/// The private scalar [`SigningKey::from_seed`] derives from `seed`. Exposed for backends
+/// that hand the key to a device instead of holding it.
+pub fn scalar_from_seed(seed: &[u8; SEED_LEN]) -> Zeroizing<[u8; SCALAR_LEN]> {
+    let mut wide = Zeroizing::new([0u8; WIDE_LEN]);
+    let salt = Salt::new(HKDF_SHA384, &[]);
+    let pseudorandom_key = salt.extract(seed);
+    let output = pseudorandom_key
+        .expand(&[SEED_LABEL], WideLen)
+        .expect("72 bytes is within the HKDF-SHA-384 output limit");
+    output
+        .fill(wide.as_mut())
+        .expect("output buffer matches the requested length");
+
+    scalar_from_wide(&wide)
+}
+
+/// The 52-byte encoding of a public key given as a SEC1 uncompressed point. Fails when
+/// `point` is not `0x04 || X || Y` for a point on the curve.
+pub fn public_key_from_uncompressed(point: &[u8]) -> Result<[u8; PUBLIC_KEY_LEN], VerifyError> {
+    if point.len() != UNCOMPRESSED_POINT_LEN {
+        return Err(VerifyError::KeyLength(point.len()));
+    }
+    if point[0] != 0x04 {
+        return Err(VerifyError::KeyPrefix(point[0]));
+    }
+    ParsedPublicKey::new(&ECDSA_P384_SHA384_FIXED, point)
+        .map_err(|_| VerifyError::KeyNotOnCurve)?;
+
+    let x = &point[1..1 + SCALAR_LEN];
+    let y_is_odd = point[UNCOMPRESSED_POINT_LEN - 1] & 1 == 1;
+
+    let mut public_key = [0u8; PUBLIC_KEY_LEN];
+    public_key[0] = if y_is_odd { 0x03 } else { 0x02 };
+    public_key[1..COMPRESSED_POINT_LEN].copy_from_slice(x);
+    Ok(public_key)
 }
 
 /// `(wide mod (n - 1)) + 1`: a scalar in `[1, n - 1]` with bias below 2^-190.
@@ -256,10 +288,14 @@ pub fn is_low_s(signature: &[u8; SIGNATURE_LEN]) -> bool {
 /// Replaces a high `s` with `n - s`, which verifies under the same key and message. Needs no
 /// private key, so it also applies to signatures made by a device the caller does not control.
 pub fn normalize_s(signature: &mut [u8; SIGNATURE_LEN]) {
-    if is_low_s(signature) {
-        return;
+    if !is_low_s(signature) {
+        negate_s(signature);
     }
+}
 
+/// Replaces `s` with `n - s`, turning a signature into its other valid form. `s` must be
+/// in `[1, n - 1]`.
+pub fn negate_s(signature: &mut [u8; SIGNATURE_LEN]) {
     let s = &mut signature[SCALAR_LEN..];
     let mut borrow = 0u16;
     for index in (0..SCALAR_LEN).rev() {
@@ -387,14 +423,7 @@ mod tests {
     fn high_s_twin(signature: &[u8; SIGNATURE_LEN]) -> [u8; SIGNATURE_LEN] {
         assert!(is_low_s(signature));
         let mut twin = *signature;
-        let mut borrow = 0u16;
-        for index in (0..SCALAR_LEN).rev() {
-            let wide_difference = u16::from(ORDER[index])
-                .wrapping_sub(u16::from(signature[SCALAR_LEN + index]))
-                .wrapping_sub(borrow);
-            twin[SCALAR_LEN + index] = wide_difference as u8;
-            borrow = (wide_difference >> 8) & 1;
-        }
+        negate_s(&mut twin);
         twin
     }
 
@@ -677,6 +706,54 @@ mod tests {
         assert_eq!(
             verify(other.public_key(), b"message", &signature),
             Err(VerifyError::BadSignature)
+        );
+    }
+
+    #[test]
+    fn uncompressed_point_converts_to_the_padded_compressed_key() {
+        let key = SigningKey::generate();
+        let uncompressed = key.uncompressed_public_key();
+        assert_eq!(
+            public_key_from_uncompressed(&uncompressed),
+            Ok(*key.public_key())
+        );
+
+        let compressed = &key.public_key()[..COMPRESSED_POINT_LEN];
+        assert_eq!(
+            public_key_from_uncompressed(compressed),
+            Err(VerifyError::KeyLength(COMPRESSED_POINT_LEN))
+        );
+
+        let mut wrong_prefix = uncompressed;
+        wrong_prefix[0] = 0x02;
+        assert_eq!(
+            public_key_from_uncompressed(&wrong_prefix),
+            Err(VerifyError::KeyPrefix(0x02))
+        );
+
+        let mut off_curve = uncompressed;
+        off_curve[UNCOMPRESSED_POINT_LEN - 1] ^= 1;
+        assert_eq!(
+            public_key_from_uncompressed(&off_curve),
+            Err(VerifyError::KeyNotOnCurve)
+        );
+    }
+
+    #[test]
+    fn seed_scalar_matches_the_key_derived_from_the_seed() {
+        let seed = [0x2a; SEED_LEN];
+        let scalar = scalar_from_seed(&seed);
+        // Computed independently with Python, as for `seed_derivation_is_pinned`
+        let expected = unhex(
+            "2188ff30d2bd18f4c0bce3f56786168fa29ab9cca660860506a94535b89d1294\
+             50044d2b272e071b31be299ceed678f9",
+        );
+        assert_eq!(scalar.as_ref(), expected.as_slice());
+
+        let from_scalar = SigningKey::from_scalar(&scalar).unwrap();
+        assert_eq!(
+            from_scalar.public_key(),
+            SigningKey::from_seed(&seed).public_key()
         );
     }
 

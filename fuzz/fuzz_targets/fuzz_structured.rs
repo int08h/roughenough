@@ -22,8 +22,8 @@ struct FuzzVersion {
 impl From<FuzzVersion> for ProtocolVersion {
     fn from(fuzz: FuzzVersion) -> Self {
         match fuzz.version % 3 {
-            0 => ProtocolVersion::RFC,
-            1 => ProtocolVersion::DRAFT,
+            0 => ProtocolVersion::P384,
+            1 => ProtocolVersion::RFC,
             _ => ProtocolVersion::INVALID,
         }
     }
@@ -64,7 +64,7 @@ impl FuzzSupportedVersions {
         versions.dedup_by_key(|v| v.as_u32());
 
         if versions.is_empty() {
-            SupportedVersions::from(&[ProtocolVersion::RFC][..])
+            SupportedVersions::from(&[ProtocolVersion::P384][..])
         } else {
             SupportedVersions::from(&versions[..])
         }

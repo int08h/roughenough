@@ -1,4 +1,4 @@
-use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
+use roughenough_common::p384;
 
 use crate::seed::SeedBackend;
 
@@ -22,6 +22,5 @@ pub(crate) fn assert_backend_signs(backend: &mut dyn SeedBackend) {
     let signature = backend.sign(data).unwrap();
 
     let public_key = backend.public_key();
-    let verifier = UnparsedPublicKey::new(&ED25519, public_key.as_ref());
-    verifier.verify(data, signature.as_ref()).unwrap();
+    p384::verify(public_key.as_ref(), data, signature.as_ref()).unwrap();
 }

@@ -1,0 +1,52 @@
+{
+  "servers": [
+    {
+      "name": "Example-P384-1",
+      "version": 2147484548,
+      "publicKeyType": "ecdsa-p384",
+      "publicKey": "AmacLXuuWwJqRbl4F1CaRiYsWK2oTovFzd9+SNfjc4yr4D1OFBQS6fupe0ipZNuzQAAAAA==",
+      "addresses": [
+        {
+          "protocol": "udp",
+          "address": "roughtime-1.example.com:2002"
+        }
+      ]
+    },
+    {
+      "name": "Example-P384-2",
+      "version": 2147484548,
+      "publicKeyType": "ecdsa-p384",
+      "publicKey": "AiRtoqfCC+kSiGaoHGcHtsZ4a7jzw1baMBUIAZ+REDVkOgL7T/iD3ioq1dvNLQi4dgAAAA==",
+      "addresses": [
+        {
+          "protocol": "udp",
+          "address": "roughtime-2.example.com:2002"
+        }
+      ]
+    },
+    {
+      "name": "Example-P384-3",
+      "version": 2147484548,
+      "publicKeyType": "ecdsa-p384",
+      "publicKey": "AxM6gD4fBgAhU8PhRl0TMj7U0yw4SIaJ6TWn7+OK6JXxtHUrNCCPEyYIMrvcSe47gAAAAA==",
+      "addresses": [
+        {
+          "protocol": "udp",
+          "address": "roughtime-3.example.com:2002"
+        }
+      ]
+    },
+    {
+      "name": "Example-P384-4",
+      "version": 2147484548,
+      "publicKeyType": "ecdsa-p384",
+      "publicKey": "An6jQW1gZCqrknDOhGskG14h2rGh7ZAh4YtwMtFit2N1BJHBH4HZ//9st2l7TeLGyQAAAA==",
+      "addresses": [
+        {
+          "protocol": "udp",
+          "address": "roughtime-4.example.com:2002"
+        }
+      ]
+    }
+  ]
+}

@@ -100,7 +100,7 @@ fn handle_request_at_validity_boundary() {
 
     // When: A request is processed (simulate by creating SREP)
     let merkle_root = roughenough_protocol::tags::MerkleRoot::from([0x42; 32]);
-    let (srep, sig) = online_key.make_srep(ProtocolVersion::RFC, &merkle_root);
+    let (srep, sig) = online_key.make_srep(ProtocolVersion::P384, &merkle_root);
 
     // Then: Response should still be signed successfully
     assert_eq!(srep.root(), &merkle_root);

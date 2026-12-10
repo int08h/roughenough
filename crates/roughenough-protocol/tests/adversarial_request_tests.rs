@@ -189,6 +189,9 @@ fn non_monotonic_offsets() {
 fn tag_value_size_mismatch() {
     let mut b = valid_frame();
     set_u32(&mut b, 16, 8);
+    // The first four NONC bytes now read as a second version; make that value sort above
+    // the first so the version list itself stays well formed
+    set_u32(&mut b, 48, u32::MAX);
 
     let result = parse(b);
     assert!(
@@ -267,10 +270,13 @@ fn frame_with_versions(versions: &[u32]) -> Vec<u8> {
     framed
 }
 
-/// Version 1 followed by `count - 1` consecutive experimental versions
-/// starting at 0x80000001
+/// `count` ascending versions: version 1, then consecutive experimental versions ending
+/// at the one this implementation recognizes
 fn rfc_then_experimental(count: u32) -> Vec<u32> {
-    let experimental = (0..count - 1).map(|i| 0x8000_0001 + i);
+    use roughenough_protocol::tags::ProtocolVersion;
+
+    let last = ProtocolVersion::P384.as_u32();
+    let experimental = (0..count - 1).map(|i| last - (count - 2) + i);
     std::iter::once(1u32).chain(experimental).collect()
 }
 
@@ -282,10 +288,7 @@ fn request_offering_32_versions_parses() {
 
     let request = parse(frame_with_versions(&rfc_then_experimental(32))).unwrap();
 
-    assert_eq!(
-        request.ver().versions(),
-        &[ProtocolVersion::RFC, ProtocolVersion::DRAFT]
-    );
+    assert_eq!(request.ver().versions(), &[ProtocolVersion::P384]);
 }
 
 // RFC 5.1.1: VER "MUST NOT contain more than 32 version numbers"

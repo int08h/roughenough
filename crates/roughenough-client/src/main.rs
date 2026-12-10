@@ -191,9 +191,6 @@ fn build_client(
         let public_key = try_decode_key(key)?;
         builder = builder.public_key(public_key);
     }
-    if let Some(versions) = args.protocol.offered() {
-        builder = builder.versions(versions);
-    }
     builder.build()
 }
 

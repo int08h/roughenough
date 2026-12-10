@@ -12,7 +12,7 @@
 //!
 //! - **Request Batching**: Each thread collects up to 64 requests, builds a Merkle tree, signs
 //!   the root once, then sends responses to each client. This amortizes the (relatively)
-//!   expensive Ed25519 signature calculation across all requests in a batch.
+//!   expensive ECDSA P-384 signature calculation across all requests in a batch.
 //!
 //! - **Processing Pipeline**: UDP Socket -> NetworkHandler -> RequestValidator -> ResponseHandler
 //!   -> NetworkHandler -> UDP Socket

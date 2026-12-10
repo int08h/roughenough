@@ -199,7 +199,7 @@ mod tests {
     fn full_mtu_request_is_answered() {
         // A well-formed request occupying the full MTU payload: the frame's
         // declared length covers all 1472 bytes via a larger ZZZZ value
-        let mut request_bytes = sized_raw_request(MAX_REQUEST_SIZE, &[0x00000001], 0x42, &[]);
+        let mut request_bytes = sized_raw_request(MAX_REQUEST_SIZE, &[0x80000384], 0x42, &[]);
 
         let mut pipeline = RequestPipeline::new(64);
         let addr: SocketAddr = "127.0.0.1:8080".parse().unwrap();
@@ -259,12 +259,12 @@ mod tests {
 
     #[test]
     fn response_version_is_negotiated() {
-        // Any offer that includes version 1 is answered with version 1
+        // Any offer that includes 0x80000384 is answered with it
         let cases = [
-            vec![0x00000001u32],
-            vec![0x00000001u32, 0x8000000cu32],
-            vec![0x00000001u32, 0x8000000bu32],
-            vec![0x00000000u32, 0x00000001u32, 0x8000000cu32],
+            vec![0x80000384u32],
+            vec![0x00000001u32, 0x80000384u32],
+            vec![0x00000001u32, 0x8000000cu32, 0x80000384u32],
+            vec![0x00000000u32, 0x00000001u32, 0x80000384u32, 0x80000385u32],
         ];
 
         for offered in cases {
@@ -282,7 +282,7 @@ mod tests {
 
             assert_eq!(
                 *response.srep().ver(),
-                ProtocolVersion::RFC,
+                ProtocolVersion::P384,
                 "offered {offered:x?}"
             );
             assert_eq!(
@@ -294,21 +294,36 @@ mod tests {
     }
 
     #[test]
-    fn only_version_one_requests_are_answered() {
+    fn rfc_version_one_request_is_not_answered() {
+        // A request from an RFC 10049 client. RFC 5.1.1: if the VER list contains no
+        // version supported by the server, it MAY ignore the request (this
+        // implementation's choice).
+        let mut request_bytes = raw_request(&[0x00000001], 0x42, &[]);
+
+        let mut pipeline = RequestPipeline::new(64);
+        let addr: SocketAddr = "127.0.0.1:8080".parse().unwrap();
+        pipeline.collect(&mut request_bytes, addr);
+
+        let metrics = pipeline.validator.metrics();
+        assert_eq!(metrics.num_ok_requests, 0);
+        assert_eq!(metrics.num_no_common_version, 1);
+        assert!(pipeline.drain().is_empty());
+    }
+
+    #[test]
+    fn only_requests_offering_the_p384_version_are_answered() {
         let mut pipeline = RequestPipeline::new(64);
 
-        // The pre-RFC draft version parses but is not negotiated; other
-        // experimental-range versions are unknown. Neither is answered.
-        // RFC 5.1.1: if the VER list contains no version supported by the
-        // server, it MAY ignore the request (this implementation's choice).
         for (port, wire_ver, nonce_byte) in [
-            (8001u16, 0x8000000cu32, 0x41u8),
-            (8002, 0x00000001, 0x42),
-            (8003, 0x8000000b, 0x43),
-            (8004, 0xbfffffff, 0x44),
-            (8005, 0x00000005, 0x45),
+            (8001u16, 0x00000001u32, 0x41u8),
+            (8002, 0x80000384, 0x42),
+            // The pre-RFC draft version, and the neighbors of the supported one
+            (8003, 0x8000000c, 0x43),
+            (8004, 0x80000383, 0x44),
+            (8005, 0x80000385, 0x45),
+            (8006, 0x00000005, 0x46),
             // RFC 12.2: 0xc0000000-0xffffffff is private use
-            (8006, 0xc0000001, 0x46),
+            (8007, 0xc0000001, 0x47),
         ] {
             let mut request_bytes = raw_request(&[wire_ver], nonce_byte, &[]);
             let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
@@ -317,7 +332,7 @@ mod tests {
 
         let metrics = pipeline.validator.metrics();
         assert_eq!(metrics.num_ok_requests, 1);
-        assert_eq!(metrics.num_no_common_version, 5);
+        assert_eq!(metrics.num_no_common_version, 6);
 
         let responses = pipeline.drain();
         assert_eq!(responses.len(), 1);
@@ -325,7 +340,7 @@ mod tests {
         let (addr, bytes) = &responses[0];
         assert_eq!(addr.port(), 8002);
         let response = parse(bytes);
-        assert_eq!(*response.srep().ver(), ProtocolVersion::RFC);
+        assert_eq!(*response.srep().ver(), ProtocolVersion::P384);
         assert_eq!(response.nonc(), &Nonce::from([0x42; 32]));
     }
 
@@ -334,7 +349,7 @@ mod tests {
         // RFC 5.1: "Unknown tags MUST be ignored by the server."
         // Tag order by little-endian value: VER < NONC < TYPE < GREZ < ZZZZ
         let mut request_bytes = raw_request(
-            &[ProtocolVersion::RFC.as_u32()],
+            &[ProtocolVersion::P384.as_u32()],
             0x42,
             &[(b"GREZ", vec![0xaa; 4])],
         );

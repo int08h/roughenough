@@ -258,7 +258,7 @@ mod tests {
 
         // Verify base64 encoding
         let decoded_key = BASE64.decode(entry.public_key.as_bytes()).unwrap();
-        assert_eq!(decoded_key.len(), 32);
+        assert_eq!(decoded_key.len(), PublicKey::SIZE);
     }
 
     #[test]
@@ -349,46 +349,45 @@ mod tests {
     }
 
     #[test]
-    fn report_with_draft_and_version_one_entries_is_accepted() {
+    fn report_with_a_recorded_entry_is_accepted() {
         use roughenough_common::crypto::random_bytes;
         use roughenough_protocol::response::Response;
-        use roughenough_protocol::tags::ProtocolVersion;
         use roughenough_server::test_utils::TestContext;
 
-        // Entry 0: a real draft 0x8000000c exchange (MIDP 2025-05-22)
-        let draft_request_bytes =
-            include_bytes!("../../roughenough-protocol/testdata/rfc-request.071039e5").to_vec();
-        let draft_response_bytes =
-            include_bytes!("../../roughenough-protocol/testdata/rfc-response.071039e5").to_vec();
-        let draft_key = BASE64
-            .decode(b"AW5uAoTSTDfG5NfY1bTh08GUnOqlRb+HVhbJ3ODJvsE=")
+        // Entry 0: the recorded exchange (MIDP 2026-10-05)
+        const RECORDED_MIDP: u64 = 1_791_158_400;
+        let recorded_request_bytes =
+            include_bytes!("../../roughenough-protocol/testdata/p384-request.104172a3").to_vec();
+        let recorded_response_bytes =
+            include_bytes!("../../roughenough-protocol/testdata/p384-response.104172a3").to_vec();
+        let recorded_key = BASE64
+            .decode(b"A0kXoI4o8sWRn2DG/7+cQSxgLQ6M1Codt1Cr5ERx0SqlcN6meCCyFthCjiquQMD8ygAAAA==")
             .unwrap();
 
-        let draft_request = Request::from_frame_bytes(&draft_request_bytes).unwrap();
-        let draft_response = Response::from_frame_bytes(&draft_response_bytes).unwrap();
-        assert_eq!(*draft_response.srep().ver(), ProtocolVersion::DRAFT);
+        let recorded_request = Request::from_frame_bytes(&recorded_request_bytes).unwrap();
+        let recorded_response = Response::from_frame_bytes(&recorded_response_bytes).unwrap();
+        assert_eq!(recorded_response.srep().midp(), RECORDED_MIDP);
 
-        let draft_measurement = Measurement::new(
+        let recorded_measurement = Measurement::new(
             "127.0.0.1:5320".parse().unwrap(),
-            "draft".to_string(),
-            Some(PublicKey::try_from(draft_key.as_slice()).unwrap()),
-            draft_request,
-            draft_response,
-            draft_response_bytes.clone(),
+            "recorded".to_string(),
+            Some(PublicKey::try_from(recorded_key.as_slice()).unwrap()),
+            recorded_request,
+            recorded_response,
+            recorded_response_bytes.clone(),
             None,
         );
 
-        // Entry 1: a version 1 exchange chained to entry 0 whose MIDP is
-        // earlier than entry 0's
+        // Entry 1: an exchange chained to entry 0 whose MIDP is earlier than entry 0's
+        let earlier = RECORDED_MIDP - 1_000_000;
         let rand = random_bytes::<32>();
-        let nonce = calculate_chained_nonce(&draft_response_bytes, &rand);
-        let mut ctx = TestContext::new_at(1, BASE_TIME);
-        let (request, response) = ctx.create_interaction_pair_with_nonce(BASE_TIME, &nonce);
-        assert_eq!(*response.srep().ver(), ProtocolVersion::RFC);
+        let nonce = calculate_chained_nonce(&recorded_response_bytes, &rand);
+        let mut ctx = TestContext::new_at(1, earlier);
+        let (request, response) = ctx.create_interaction_pair_with_nonce(earlier, &nonce);
 
-        let rfc_measurement = Measurement::new(
+        let live_measurement = Measurement::new(
             "127.0.0.1:5319".parse().unwrap(),
-            "rfc".to_string(),
+            "live".to_string(),
             Some(ctx.key_source.public_key()),
             request,
             response.clone(),
@@ -396,13 +395,13 @@ mod tests {
             Some(rand),
         );
 
-        let measurements = vec![draft_measurement, rfc_measurement];
+        let measurements = vec![recorded_measurement, live_measurement];
         let violation = CausalityViolation::new(&measurements, 0, 1);
         let report = MalfeasanceReport::from_violation(&violation);
 
         report
             .verify()
-            .expect("draft and version 1 entries must verify");
+            .expect("recorded and live entries must verify");
     }
 
     #[test]

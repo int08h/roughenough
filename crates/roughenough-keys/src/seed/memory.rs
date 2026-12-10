@@ -1,6 +1,6 @@
 use roughenough_protocol::tags::{PublicKey, Signature};
 
-use crate::online::aws_lc_ed25519::KeyPair;
+use crate::online::keypair::KeyPair;
 use crate::seed::{BackendError, Seed, SeedBackend};
 
 #[derive(Debug)]

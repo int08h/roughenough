@@ -15,7 +15,7 @@ categories = ["cryptography", "authentication"]
 default = ["online-linux-krs"]
 online-linux-krs = ["dep:linux-keyutils"]
 online-pkcs11 = ["dep:cryptoki"]
-online-ssh-agent = ["dep:ssh-agent-client-rs", "dep:ssh-key"]
+online-ssh-agent = ["dep:ssh-agent-client-rs", "dep:ssh-encoding", "dep:ssh-key"]
 # The cloud backends are the only async code paths; tokio stays out of non-cloud builds
 longterm-aws = ["dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-secretsmanager", "dep:tokio"]
 longterm-gcp = ["dep:google-cloud-kms-v1", "dep:google-cloud-secretmanager-v1", "dep:crc32c", "dep:tokio"]
@@ -39,6 +39,7 @@ cryptoki = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 ssh-agent-client-rs = { workspace = true, optional = true }
+ssh-encoding = { workspace = true, optional = true }
 ssh-key = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, optional = true, features = ["rt"] }

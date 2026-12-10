@@ -6,10 +6,10 @@ use roughenough_protocol::tags::{
     SupportedVersions,
 };
 
-use super::aws_lc_ed25519::KeyPair;
+use super::keypair::KeyPair;
 
-/// RFC 5.2.6: The PUBK tag MUST contain a temporary 32-byte Ed25519 public key
-/// which is used to sign the SREP tag.
+/// RFC 5.2.6: The PUBK tag contains a temporary public key which is used to sign the SREP
+/// tag. Spec delta 6: that key is a P-384 key in its 52-byte encoding.
 ///
 /// An OnLineKey is a randomly generated key pair signed with the server's `LongTermIdentity`
 /// with a time-bounded validity period. `OnlineKey`s are used to create SREP (signed response)
@@ -87,7 +87,7 @@ impl OnlineKey {
     ///
     /// A tuple containing:
     /// - `SignedResponse` - The complete SREP structure with timestamp, radius, versions, and root
-    /// - `Signature` - Ed25519 signature over the SREP
+    /// - `Signature` - ECDSA P-384 signature over the SREP
     pub fn make_srep(
         &mut self,
         version: ProtocolVersion,

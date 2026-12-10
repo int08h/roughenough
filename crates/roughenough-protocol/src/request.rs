@@ -22,9 +22,14 @@ pub const REQUEST_SIZE: usize = 1024;
 /// (1500 - 20 IP - 8 UDP), so any non-fragmented datagram can be received.
 pub const MAX_REQUEST_SIZE: usize = 1472;
 
-/// Largest response the client must be able to receive: a full Ethernet-MTU UDP payload
-/// (1500 - 20 IP - 8 UDP), so any non-fragmented datagram can be received.
-pub const MAX_RESPONSE_SIZE: usize = 1472;
+/// Largest response the client must be able to receive: a framed response carrying the
+/// RFC maximum of 32 PATH elements and a single VERS entry. At 1524 bytes this exceeds an
+/// Ethernet-MTU UDP payload (1472), so the buffer also holds any non-fragmented datagram.
+/// A server honoring the rule that a response is no larger than its request never sends
+/// more than 16 PATH elements to a 1024-byte request.
+pub const MAX_RESPONSE_SIZE: usize = crate::wire::FRAME_OVERHEAD
+    + crate::response::Response::MIN_WIRE_SIZE
+    + crate::tags::MerklePath::MAX_PATHS * crate::tags::MerklePath::ELEMENT_SIZE;
 
 #[derive(Clone, Eq, PartialEq)]
 pub enum Request {
@@ -192,7 +197,7 @@ impl Debug for Request {
 }
 
 fn default_offered_versions() -> RequestedVersions {
-    RequestedVersions::new(&[ProtocolVersion::RFC])
+    RequestedVersions::new(&[ProtocolVersion::P384])
 }
 
 /// ZZZZ padding bytes are always zero. Parsing discards the received value
@@ -479,7 +484,7 @@ mod tests {
     }
 
     fn ver_value() -> Vec<u8> {
-        ProtocolVersion::DRAFT.as_u32().to_le_bytes().to_vec()
+        ProtocolVersion::P384.as_u32().to_le_bytes().to_vec()
     }
 
     #[test]
@@ -496,7 +501,7 @@ mod tests {
         assert_eq!(bytes.len(), 1024);
 
         let parsed = Request::from_frame_bytes(&bytes).unwrap();
-        assert_eq!(parsed.ver().versions(), &[ProtocolVersion::DRAFT]);
+        assert_eq!(parsed.ver().versions(), &[ProtocolVersion::P384]);
         assert_eq!(parsed.nonc(), &Nonce::from([0x42; 32]));
         assert!(parsed.srv().is_none());
     }
@@ -656,7 +661,9 @@ mod tests {
         use crate::wire::{FromFrame, ToFrame};
 
         let nonce = Nonce::from([0x42; 32]);
-        let versions = [ProtocolVersion::RFC, ProtocolVersion::DRAFT];
+        // RFC version 1 is offered on the wire but dropped on parsing as an unknown version
+        let versions = [ProtocolVersion::RFC, ProtocolVersion::P384];
+        let recognized = [ProtocolVersion::P384];
 
         let request = Request::new_with_versions(&nonce, &versions);
         let mut bytes = request.as_frame_bytes().unwrap();
@@ -664,7 +671,7 @@ mod tests {
 
         let mut cursor = ParseCursor::new(&mut bytes);
         let parsed = Request::from_frame(&mut cursor).unwrap();
-        assert_eq!(parsed.ver().versions(), &versions);
+        assert_eq!(parsed.ver().versions(), &recognized);
         assert_eq!(parsed.nonc(), &Nonce::from([0x42; 32]));
 
         // SRV variant as well
@@ -675,7 +682,7 @@ mod tests {
 
         let mut cursor = ParseCursor::new(&mut bytes);
         let parsed = Request::from_frame(&mut cursor).unwrap();
-        assert_eq!(parsed.ver().versions(), &versions);
+        assert_eq!(parsed.ver().versions(), &recognized);
         assert_eq!(parsed.srv(), Some(&srv));
     }
 
@@ -768,8 +775,8 @@ mod tests {
         use crate::wire::{FromFrame, ToFrame};
 
         let fixtures: [&[u8]; 2] = [
-            include_bytes!("../testdata/rfc-request.071039e5"),
-            include_bytes!("../testdata/rfc-request.SRV.417aa962"),
+            include_bytes!("../testdata/p384-request.104172a3"),
+            include_bytes!("../testdata/p384-request.SRV.417aa962"),
         ];
 
         for raw in fixtures {
@@ -800,11 +807,11 @@ mod tests {
     }
 
     #[test]
-    fn version_one_request_is_parsed() {
-        let raw = include_bytes!("../testdata/rfc10049-request.104172a3");
+    fn recorded_request_is_parsed() {
+        let raw = include_bytes!("../testdata/p384-request.104172a3");
         let request = Request::from_frame_bytes(raw).unwrap();
 
-        assert_eq!(request.ver().versions(), &[ProtocolVersion::RFC]);
+        assert_eq!(request.ver().versions(), &[ProtocolVersion::P384]);
         assert_eq!(request.ver(), &default_offered_versions());
         assert_eq!(request.nonc().as_ref()[..4], [0x10, 0x41, 0x72, 0xa3]);
         assert!(request.srv().is_none());
@@ -813,12 +820,12 @@ mod tests {
     #[test]
     fn from_wire_known_bytes() {
         // Request = RtMessage|4|{
-        //   VER(4) = 0c000080
-        //   NONC(32) = 071039e5723323191eaa7449e64e0b839b7a11028cbd943c31b28bfb93fadb32
+        //   VER(4) = 84030080
+        //   NONC(32) = 104172a3d405366798c9fa2b5c8dbeef205182b3e4154677a8d90a3b6c9dceff
         //   TYPE(4) = 00000000
         //   ZZZZ(940) = 0000000...
         // }
-        let raw = include_bytes!("../testdata/rfc-request.071039e5");
+        let raw = include_bytes!("../testdata/p384-request.104172a3");
 
         // skip 12 framing bytes to parse the message directly
         let mut data = raw[12..].to_vec();
@@ -829,10 +836,10 @@ mod tests {
             Srv(_) => panic!("expected Plain variant"),
         };
 
-        assert_eq!(request.version.versions(), &[ProtocolVersion::DRAFT]);
+        assert_eq!(request.version.versions(), &[ProtocolVersion::P384]);
         assert_eq!(
             request.nonce.as_ref()[..8],
-            [0x07, 0x10, 0x39, 0xe5, 0x72, 0x33, 0x23, 0x19]
+            [0x10, 0x41, 0x72, 0xa3, 0xd4, 0x05, 0x36, 0x67]
         );
         assert_eq!(request.msg_type, MessageType::Request);
         assert_eq!(request.padding_len(), 940);
@@ -840,7 +847,7 @@ mod tests {
 
     #[test]
     fn request_from_wire_selects_correct_impl() {
-        let raw = include_bytes!("../testdata/rfc-request.SRV.417aa962");
+        let raw = include_bytes!("../testdata/p384-request.SRV.417aa962");
 
         match Request::from_frame_bytes(raw) {
             Ok(Srv(req)) => {
@@ -850,7 +857,7 @@ mod tests {
                 );
                 assert_eq!(
                     req.server.as_ref()[..8],
-                    [0xee, 0xf0, 0x88, 0xf0, 0x68, 0x4d, 0xe2, 0x1f]
+                    [0x99, 0xf3, 0xf0, 0xed, 0x53, 0xa1, 0x7d, 0xc9]
                 );
             }
             Ok(Plain(_)) => panic!("Expected SRV variant"),
@@ -860,7 +867,7 @@ mod tests {
 
     #[test]
     fn wrong_msg_type_is_detected() {
-        let mut raw = include_bytes!("../testdata/rfc-request.071039e5").to_vec();
+        let mut raw = include_bytes!("../testdata/p384-request.104172a3").to_vec();
         // 12 bytes framing + 32 bytes nonce = 44 = offset to message_type; set it to an invalid value
         raw[80] = 0xaa;
 

@@ -1,11 +1,11 @@
+use aws_lc_rs::digest::{SHA384, digest};
 use cryptoki::context::{CInitializeArgs, CInitializeFlags, Pkcs11};
 use cryptoki::mechanism::Mechanism;
-use cryptoki::mechanism::eddsa::EddsaParams;
-use cryptoki::mechanism::eddsa::EddsaSignatureScheme::Ed25519;
 use cryptoki::object::{Attribute, AttributeType, KeyType, ObjectClass, ObjectHandle};
 use cryptoki::session::{Session, UserType};
 use cryptoki::slot::Slot;
 use cryptoki::types::AuthPin;
+use roughenough_common::p384;
 use roughenough_protocol::tags::{PublicKey, Signature};
 use tracing::{debug, warn};
 
@@ -110,24 +110,24 @@ impl Pkcs11Backend {
     }
 
     fn get_key_handle(session: &Session) -> Result<ObjectHandle, BackendError> {
-        // Search for private key objects
         let template = vec![
             Attribute::Class(ObjectClass::PRIVATE_KEY),
-            Attribute::KeyType(KeyType::EC_EDWARDS), // For Ed25519 keys
+            Attribute::KeyType(KeyType::EC),
+            Attribute::EcParams(SECP384R1_PARAMS.to_vec()),
         ];
 
         let handles = session.find_objects(&template)?;
-        debug!("Found {} private key(s)", handles.len());
+        debug!("Found {} secp384r1 private key(s)", handles.len());
 
         if handles.is_empty() {
             return Err(BackendError::NotFound(
-                "No private keys found on the device".to_string(),
+                "No secp384r1 (P-384) private key found on the device".to_string(),
             ));
         }
 
         if handles.len() > 1 {
             warn!(
-                "Found {} Ed25519 private key(s), using the first one",
+                "Found {} secp384r1 private key(s), using the first one",
                 handles.len()
             );
         }
@@ -140,49 +140,119 @@ impl Pkcs11Backend {
     fn get_public_key(
         session: &Session,
         key_handle: ObjectHandle,
-    ) -> Result<[u8; 32], BackendError> {
-        let attributes = session.get_attributes(key_handle, &[AttributeType::EcPoint])?;
-        match attributes.first() {
-            Some(Attribute::EcPoint(point)) => ed25519_from_ec_point(point),
-            _ => Err(BackendError::NotSupported(
-                "token returned no EC_POINT for the Ed25519 key".to_string(),
-            )),
+    ) -> Result<[u8; PublicKey::SIZE], BackendError> {
+        let point = match Self::ec_point_of(session, key_handle)? {
+            Some(point) => point,
+            None => Self::ec_point_of_matching_public_key(session, key_handle)?,
+        };
+        p384_from_ec_point(&point)
+    }
+
+    fn ec_point_of(
+        session: &Session,
+        handle: ObjectHandle,
+    ) -> Result<Option<Vec<u8>>, BackendError> {
+        let attributes = session.get_attributes(handle, &[AttributeType::EcPoint])?;
+        match attributes.into_iter().next() {
+            Some(Attribute::EcPoint(point)) if !point.is_empty() => Ok(Some(point)),
+            _ => Ok(None),
         }
+    }
+
+    /// PKCS#11 defines CKA_EC_POINT for public key objects only. Some tokens also expose it
+    /// on the private key; for the rest, the public key object with the same CKA_ID has it.
+    fn ec_point_of_matching_public_key(
+        session: &Session,
+        key_handle: ObjectHandle,
+    ) -> Result<Vec<u8>, BackendError> {
+        let no_point = || {
+            BackendError::NotSupported(
+                "token has no EC_POINT for the secp384r1 key: none on the private key, and no \
+                 public key object shares its ID"
+                    .to_string(),
+            )
+        };
+
+        let attributes = session.get_attributes(key_handle, &[AttributeType::Id])?;
+        let Some(Attribute::Id(id)) = attributes.into_iter().next() else {
+            return Err(no_point());
+        };
+
+        let template = vec![
+            Attribute::Class(ObjectClass::PUBLIC_KEY),
+            Attribute::KeyType(KeyType::EC),
+            Attribute::Id(id),
+        ];
+        let public_handles = session.find_objects(&template)?;
+        let public_handle = public_handles.first().ok_or_else(no_point)?;
+
+        Self::ec_point_of(session, *public_handle)?.ok_or_else(no_point)
     }
 }
 
-/// Tokens encode the Ed25519 EC_POINT either as a DER OCTET STRING (`04 20 || key`) or as the raw
-/// 32-byte key
-fn ed25519_from_ec_point(point: &[u8]) -> Result<[u8; 32], BackendError> {
-    let raw = match point {
-        [0x04, 0x20, rest @ ..] if rest.len() == 32 => rest,
-        raw if raw.len() == 32 => raw,
+/// DER encoding of the object identifier 1.3.132.0.34 (secp384r1), the CKA_EC_PARAMS value
+/// of a P-384 key
+const SECP384R1_PARAMS: [u8; 7] = [0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x22];
+
+/// Tokens encode the EC_POINT of a P-384 key as a DER OCTET STRING wrapping the SEC1
+/// uncompressed point (`04 61 || 04 || X || Y`) or as the bare 97-byte uncompressed point.
+/// Either converts to the protocol's 52-byte encoding.
+fn p384_from_ec_point(point: &[u8]) -> Result<[u8; PublicKey::SIZE], BackendError> {
+    const DER_OCTET_STRING: u8 = 0x04;
+    const POINT_LEN: usize = p384::UNCOMPRESSED_POINT_LEN;
+
+    let uncompressed = match point {
+        [DER_OCTET_STRING, length, rest @ ..]
+            if usize::from(*length) == POINT_LEN && rest.len() == POINT_LEN =>
+        {
+            rest
+        }
+        raw if raw.len() == POINT_LEN => raw,
         other => {
             return Err(BackendError::NotSupported(format!(
-                "token returned an unrecognized {}-byte EC_POINT for the Ed25519 key",
+                "token returned an unrecognized {}-byte EC_POINT; expected a P-384 \
+                 uncompressed point, bare or wrapped in a DER OCTET STRING",
                 other.len()
             )));
         }
     };
-    Ok(raw.try_into().expect("length checked above"))
+
+    p384::public_key_from_uncompressed(uncompressed).map_err(|e| {
+        BackendError::NotSupported(format!("token returned an invalid P-384 EC_POINT: {e}"))
+    })
+}
+
+/// The protocol signature for a token's raw ECDSA output, `r || s` in 48 bytes each. Tokens
+/// do not apply the low-s rule, which spec delta 5.3 lets the server apply for them.
+fn signature_from_token_output(output: &[u8]) -> Result<Signature, BackendError> {
+    let mut fixed: [u8; Signature::SIZE] = output.try_into().map_err(|_| {
+        BackendError::NotSupported(format!(
+            "token returned a {}-byte signature, expected {}",
+            output.len(),
+            Signature::SIZE
+        ))
+    })?;
+
+    p384::normalize_s(&mut fixed);
+    Ok(Signature::from(fixed))
 }
 
 impl SeedBackend for Pkcs11Backend {
+    /// The token, not this process, chooses the ECDSA nonce. A repeated or predictable nonce
+    /// reveals the long-term key, so the token's nonce generation is the operator's
+    /// responsibility.
     fn sign(&mut self, data: &[u8]) -> Result<Signature, BackendError> {
         debug!("signing {} bytes", data.len());
 
-        let params = EddsaParams::new(Ed25519);
-        let sig = self
-            .session
-            .sign(&Mechanism::Eddsa(params), self.key_handle, data)?;
+        // CKM_ECDSA signs a digest the caller supplies, so the SHA-384 is computed here.
+        // Every token that offers ECDSA has this mechanism; CKM_ECDSA_SHA384, which hashes
+        // on the token, is optional and less widely implemented.
+        let message_digest = digest(&SHA384, data);
+        let output =
+            self.session
+                .sign(&Mechanism::Ecdsa, self.key_handle, message_digest.as_ref())?;
 
-        Signature::try_from(sig.as_slice()).map_err(|_| {
-            BackendError::NotSupported(format!(
-                "token returned a {}-byte signature, expected {}",
-                sig.len(),
-                Signature::SIZE
-            ))
-        })
+        signature_from_token_output(&output)
     }
 
     fn public_key(&self) -> PublicKey {
@@ -192,10 +262,11 @@ impl SeedBackend for Pkcs11Backend {
 
 #[cfg(all(test, feature = "online-pkcs11"))]
 mod test {
+    use roughenough_common::p384::{SCALAR_LEN, SigningKey};
     use roughenough_protocol::util::as_hex;
 
     use super::*;
-    use crate::test_util::enable_logging;
+    use crate::test_util::{assert_backend_signs, enable_logging};
 
     const DEFAULT_SLOT_INDEX: usize = 0;
     const DEFAULT_PIN: &str = "123456";
@@ -211,41 +282,93 @@ mod test {
     }
 
     #[test]
-    fn ed25519_from_ec_point_accepts_der_and_raw() {
-        let key: [u8; 32] = std::array::from_fn(|i| i as u8);
+    fn p384_from_ec_point_accepts_der_and_raw() {
+        let key = SigningKey::generate();
+        let uncompressed = key.uncompressed_public_key();
 
-        let mut der = vec![0x04, 0x20];
-        der.extend_from_slice(&key);
-        assert_eq!(ed25519_from_ec_point(&der).unwrap(), key);
+        let mut der = vec![0x04, 0x61];
+        der.extend_from_slice(&uncompressed);
+        assert_eq!(&p384_from_ec_point(&der).unwrap(), key.public_key());
 
-        assert_eq!(ed25519_from_ec_point(&key).unwrap(), key);
+        assert_eq!(
+            &p384_from_ec_point(&uncompressed).unwrap(),
+            key.public_key()
+        );
     }
 
     #[test]
-    fn ed25519_from_ec_point_rejects_other_lengths() {
-        let key = [7u8; 32];
+    fn p384_from_ec_point_rejects_other_encodings() {
+        let key = SigningKey::generate();
+        let uncompressed = key.uncompressed_public_key();
 
-        let mut der_with_trailing = vec![0x04, 0x20];
-        der_with_trailing.extend_from_slice(&key);
+        let mut der_with_trailing = vec![0x04, 0x61];
+        der_with_trailing.extend_from_slice(&uncompressed);
         der_with_trailing.push(0);
 
-        let mut wrong_tag = vec![0x05, 0x20];
-        wrong_tag.extend_from_slice(&key);
+        let mut wrong_tag = vec![0x05, 0x61];
+        wrong_tag.extend_from_slice(&uncompressed);
+
+        // A P-256 point and a 32-byte Edwards key: keys on other curves
+        let p256_point = [0x04u8; 65];
+        let ed25519_key = [7u8; 32];
+
+        // The compressed form is valid SEC1 but not what tokens return for CKA_EC_POINT
+        let compressed = &key.public_key()[..49];
+
+        let mut off_curve = uncompressed;
+        off_curve[96] ^= 1;
 
         for point in [
             &[][..],
-            &key[..31],
-            &[7u8; 33][..],
+            &uncompressed[..96],
             &der_with_trailing[..],
             &wrong_tag[..],
+            &p256_point[..],
+            &ed25519_key[..],
+            compressed,
+            &off_curve[..],
         ] {
             assert!(
                 matches!(
-                    ed25519_from_ec_point(point),
+                    p384_from_ec_point(point),
                     Err(BackendError::NotSupported(_))
                 ),
                 "accepted a {}-byte EC_POINT",
                 point.len()
+            );
+        }
+    }
+
+    #[test]
+    fn high_s_token_output_is_normalized() {
+        let key = SigningKey::generate();
+        let message = b"delegation";
+        let low = key.sign(message);
+        let mut high = low;
+        p384::negate_s(&mut high);
+        assert!(p384::verify(key.public_key(), message, &high).is_err());
+
+        let from_high = signature_from_token_output(&high).unwrap();
+        let from_low = signature_from_token_output(&low).unwrap();
+
+        assert_eq!(from_high.as_array(), &low);
+        assert_eq!(from_low.as_array(), &low);
+        assert_eq!(
+            p384::verify(key.public_key(), message, from_high.as_ref()),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn token_output_of_the_wrong_length_is_rejected() {
+        // 64 bytes is what a P-256 or Ed25519 key would produce
+        for length in [0, 64, 2 * SCALAR_LEN - 1, 2 * SCALAR_LEN + 1] {
+            assert!(
+                matches!(
+                    signature_from_token_output(&vec![1u8; length]),
+                    Err(BackendError::NotSupported(_))
+                ),
+                "accepted a {length}-byte signature"
             );
         }
     }
@@ -258,5 +381,16 @@ mod test {
         let library_path = guess_library_path();
         let p = Pkcs11Backend::new(library_path, DEFAULT_SLOT_INDEX, DEFAULT_PIN).unwrap();
         println!("{}", as_hex(p.public_key().as_ref()));
+    }
+
+    /// Runs against any token named by the backend's environment variables, for example a
+    /// SoftHSM2 token holding a secp384r1 key
+    #[test]
+    #[ignore = "requires a PKCS#11 token configured through the ROUGHENOUGH_PKCS11_* variables"]
+    fn token_signature_verifies() {
+        enable_logging();
+
+        let mut backend = Pkcs11Backend::from_env().unwrap();
+        assert_backend_signs(&mut backend);
     }
 }

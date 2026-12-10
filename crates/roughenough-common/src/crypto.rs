@@ -1,8 +1,9 @@
 //! Cryptographic utilities shared across the project
 
 use aws_lc_rs::digest::{SHA512, digest};
-use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use roughenough_protocol::tags::{Nonce, PublicKey, SrvCommitment};
+
+use crate::p384;
 
 /// Calculate the chained nonce from a prior response and random value.
 /// Returns `SHA512(prior_response_frame || rand)[0:32]`
@@ -24,9 +25,9 @@ pub fn random_bytes<const N: usize>() -> [u8; N] {
     val
 }
 
-/// RFC 5.1.4: The value of the SRV tag is H(0xff || public_key) where public_key is
-/// the server's long-term, 32-byte Ed25519 public key and H is SHA-512 truncated to
-/// the first 32 bytes.
+/// RFC 5.1.4: The value of the SRV tag is H(0xff || public_key) where H is SHA-512 truncated
+/// to the first 32 bytes. Spec delta 6: public_key is the server's long-term key in its
+/// 52-byte encoding, padding included.
 pub fn make_srv_commitment(pub_key: &PublicKey) -> SrvCommitment {
     let mut data = Vec::from(SrvCommitment::HASH_PREFIX_SRV);
     data.extend_from_slice(pub_key.as_ref());
@@ -35,8 +36,9 @@ pub fn make_srv_commitment(pub_key: &PublicKey) -> SrvCommitment {
     SrvCommitment::try_from(&digest.as_ref()[0..32]).expect("should be infallible")
 }
 
-/// Verify an Ed25519 `signature` over `context || message`. Roughtime signs SREP and DELE
-/// with a version-specific context prefix (RFC 5.2).
+/// Verify an ECDSA P-384 `signature` over `context || message` under the strict rules of
+/// spec delta 5.4. Roughtime signs SREP and DELE with a version-specific context prefix
+/// (RFC 5.2).
 pub fn verify_with_context(
     public_key: &[u8],
     context: &[u8],
@@ -46,9 +48,7 @@ pub fn verify_with_context(
     let mut signed = Vec::with_capacity(context.len() + message.len());
     signed.extend_from_slice(context);
     signed.extend_from_slice(message);
-    UnparsedPublicKey::new(&ED25519, public_key)
-        .verify(&signed, signature)
-        .is_ok()
+    p384::verify(public_key, &signed, signature).is_ok()
 }
 
 #[cfg(test)]
@@ -97,10 +97,8 @@ mod tests {
 
     #[test]
     fn verify_with_context_rejects_wrong_context() {
-        use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
-
-        let key_pair = Ed25519KeyPair::generate().unwrap();
-        let public_key = key_pair.public_key().as_ref();
+        let key_pair = p384::SigningKey::generate();
+        let public_key = key_pair.public_key();
         let message = b"message";
 
         let mut signed = b"context-a".to_vec();
@@ -111,19 +109,14 @@ mod tests {
             public_key,
             b"context-a",
             message,
-            signature.as_ref()
+            &signature
         ));
         assert!(!verify_with_context(
             public_key,
             b"context-b",
             message,
-            signature.as_ref()
+            &signature
         ));
-        assert!(!verify_with_context(
-            public_key,
-            b"",
-            message,
-            signature.as_ref()
-        ));
+        assert!(!verify_with_context(public_key, b"", message, &signature));
     }
 }

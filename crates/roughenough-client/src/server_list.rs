@@ -17,6 +17,10 @@ pub struct ServerList {
     reporting_url: Option<String>,
 }
 
+/// The `publicKeyType` of a server this client can query: ECDSA over P-384, with the
+/// 52-byte public key encoding
+pub const PUBLIC_KEY_TYPE: &str = "ecdsa-p384";
+
 /// Represents a single Roughtime server
 #[derive(Debug, Clone, Deserialize)]
 pub struct Server {
@@ -26,7 +30,7 @@ pub struct Server {
     /// Highest Roughtime version number supported by the server
     version: ServerVersion,
 
-    /// Signature scheme used by the server (e.g., "ed25519")
+    /// Signature scheme used by the server; only [`PUBLIC_KEY_TYPE`] is usable
     #[serde(rename = "publicKeyType")]
     public_key_type: String,
 
@@ -78,6 +82,11 @@ pub enum Protocol {
 pub enum Error {
     #[error("field '{field}' is empty")]
     EmptyField { field: String },
+
+    #[error(
+        "server '{name}' has publicKeyType '{key_type}'; this client only supports '{PUBLIC_KEY_TYPE}'"
+    )]
+    UnsupportedKeyType { name: String, key_type: String },
 
     #[error("Invalid address: expected 'host:port', got '{address}'")]
     InvalidAddress { address: String },
@@ -187,6 +196,15 @@ impl Server {
             });
         }
 
+        // A key of another scheme cannot verify this variant's signatures, and its server
+        // does not answer this variant's requests
+        if self.public_key_type != PUBLIC_KEY_TYPE {
+            return Err(Error::UnsupportedKeyType {
+                name: self.name.clone(),
+                key_type: self.public_key_type.clone(),
+            });
+        }
+
         if self.public_key.is_empty() {
             return Err(Error::EmptyField {
                 field: "publicKey".to_string(),
@@ -281,7 +299,7 @@ mod tests {
                 "servers": [{{
                     "name": "Server",
                     "version": 1,
-                    "publicKeyType": "ed25519",
+                    "publicKeyType": "ecdsa-p384",
                     "publicKey": "key==",
                     "addresses": [{addresses}]
                 }}]
@@ -316,14 +334,14 @@ mod tests {
                 {
                     "name": "Example Server",
                     "version": 1,
-                    "publicKeyType": "ed25519",
+                    "publicKeyType": "ecdsa-p384",
                     "publicKey": "base64encodedkey==",
                     "addresses": [{"protocol": "udp", "address": "roughtime.example.com:5319"}]
                 },
                 {
                     "name": "Other Server",
                     "version": 1,
-                    "publicKeyType": "ed25519",
+                    "publicKeyType": "ecdsa-p384",
                     "publicKey": "anotherkeyhere==",
                     "addresses": [{"protocol": "tcp", "address": "other.example.com:5320"}]
                 }
@@ -335,7 +353,7 @@ mod tests {
         assert_eq!(server_list.servers().len(), 2);
         assert_eq!(server_list.servers()[0].name(), "Example Server");
         assert_eq!(server_list.servers()[0].public_key(), "base64encodedkey==");
-        assert_eq!(server_list.servers()[1].public_key_type, "ed25519");
+        assert_eq!(server_list.servers()[1].public_key_type, "ecdsa-p384");
         assert_eq!(
             server_list.reporting_url(),
             Some("https://example.com/reports")
@@ -431,14 +449,14 @@ mod tests {
                 {
                     "name": "RFC",
                     "version": 1,
-                    "publicKeyType": "ed25519",
+                    "publicKeyType": "ecdsa-p384",
                     "publicKey": "key==",
                     "addresses": [{"protocol": "udp", "address": "example.com:5319"}]
                 },
                 {
                     "name": "Legacy",
                     "version": "IETF-Roughtime",
-                    "publicKeyType": "ed25519",
+                    "publicKeyType": "ecdsa-p384",
                     "publicKey": "key==",
                     "addresses": [{"protocol": "udp", "address": "example.com:5320"}]
                 }
@@ -459,7 +477,7 @@ mod tests {
             "servers": [{
                 "name": "Server",
                 "version": "",
-                "publicKeyType": "ed25519",
+                "publicKeyType": "ecdsa-p384",
                 "publicKey": "key==",
                 "addresses": [{"protocol": "udp", "address": "example.com:5319"}]
             }]
@@ -472,10 +490,30 @@ mod tests {
     }
 
     #[test]
-    fn can_read_cloudflare_list() {
-        let json = include_str!("../testdata/serverlist-cloudflare.json");
+    fn can_read_p384_list() {
+        let json = include_str!("../testdata/serverlist-p384.json");
         let server_list: ServerList = ServerList::from_json(json).unwrap();
         assert_eq!(server_list.servers.len(), 4);
+
+        for server in server_list.servers() {
+            assert_eq!(server.version, ServerVersion::Integer(0x80000384));
+            assert_eq!(server.public_key().len(), 72);
+            crate::client::try_decode_key(server.public_key()).unwrap();
+        }
+    }
+
+    #[test]
+    fn ed25519_list_is_rejected() {
+        // A published list of RFC 10049 servers
+        let json = include_str!("../testdata/serverlist-cloudflare.json");
+
+        match ServerList::from_json(json) {
+            Err(Error::UnsupportedKeyType { name, key_type }) => {
+                assert_eq!(name, "Cloudflare-Roughtime-2");
+                assert_eq!(key_type, "ed25519");
+            }
+            other => panic!("expected UnsupportedKeyType, got {other:?}"),
+        }
     }
 
     #[test]
@@ -493,7 +531,7 @@ mod tests {
             "servers": [{
                 "name": "",
                 "version": 1,
-                "publicKeyType": "ed25519",
+                "publicKeyType": "ecdsa-p384",
                 "publicKey": "key==",
                 "addresses": [{"protocol": "udp", "address": "example.com:5319"}]
             }]
@@ -515,7 +553,7 @@ mod tests {
             "servers": [{
                 "name": "Server",
                 "version": 1,
-                "publicKeyType": "ed25519",
+                "publicKeyType": "ecdsa-p384",
                 "publicKey": "key==",
                 "addresses": [{"protocol": "udp", "address": "example.com:5319"}]
             }],
@@ -535,7 +573,7 @@ mod tests {
             "servers": [{
                 "name": "",
                 "version": 1,
-                "publicKeyType": "ed25519",
+                "publicKeyType": "ecdsa-p384",
                 "publicKey": "key==",
                 "addresses": [{"protocol": "udp", "address": "example.com:5319"}]
             }]
@@ -562,7 +600,7 @@ mod tests {
                     "servers": [{{
                         "name": "Server",
                         "version": 1,
-                        "publicKeyType": "ed25519",
+                        "publicKeyType": "ecdsa-p384",
                         "publicKey": "key==",
                         "addresses": [{{"protocol": "udp", "address": "example.com:5319"}}]
                     }}],
@@ -587,7 +625,7 @@ mod tests {
 
     #[test]
     fn choose_random_returns_n_distinct_servers() {
-        let json = include_str!("../testdata/serverlist-cloudflare.json");
+        let json = include_str!("../testdata/serverlist-p384.json");
         let server_list = ServerList::from_json(json).unwrap();
 
         for n in 0..=server_list.servers().len() {

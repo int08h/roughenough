@@ -204,10 +204,10 @@ mod tests {
 
     fn create_valid_signed_response() -> SignedResponse {
         let mut srep = SignedResponse::default();
-        srep.set_ver(ProtocolVersion::DRAFT);
+        srep.set_ver(ProtocolVersion::P384);
         srep.set_radi(5);
         srep.set_midp(1234567);
-        srep.set_vers(&SupportedVersions::new(&[ProtocolVersion::DRAFT]));
+        srep.set_vers(&SupportedVersions::new(&[ProtocolVersion::P384]));
         srep.set_root(&MerkleRoot::from([0x2e; 32]));
 
         srep

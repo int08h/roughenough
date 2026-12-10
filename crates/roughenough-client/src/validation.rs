@@ -329,17 +329,13 @@ mod tests {
         check_midpoint, check_srep_signature, check_vers_contains_ver, received_value,
     };
 
-    const RFC10049_REQUEST: &[u8] =
-        include_bytes!("../../roughenough-protocol/testdata/rfc10049-request.104172a3");
-    const RFC10049_RESPONSE: &[u8] =
-        include_bytes!("../../roughenough-protocol/testdata/rfc10049-response.104172a3");
-    const RFC10049_PUB_KEY: &[u8] = b"GX9rI+FshTLGq8g4+s1ep4m+DHaykgM0A5v6iz02jWE=";
-
-    const DRAFT_REQUEST: &[u8] =
-        include_bytes!("../../roughenough-protocol/testdata/rfc-request.071039e5");
-    const DRAFT_RESPONSE: &[u8] =
-        include_bytes!("../../roughenough-protocol/testdata/rfc-response.071039e5");
-    const DRAFT_PUB_KEY: &[u8] = b"AW5uAoTSTDfG5NfY1bTh08GUnOqlRb+HVhbJ3ODJvsE=";
+    /// The exchange recorded by the server crate's `fixture_generation` test
+    const P384_REQUEST: &[u8] =
+        include_bytes!("../../roughenough-protocol/testdata/p384-request.104172a3");
+    const P384_RESPONSE: &[u8] =
+        include_bytes!("../../roughenough-protocol/testdata/p384-response.104172a3");
+    const P384_PUB_KEY: &[u8] =
+        b"A0kXoI4o8sWRn2DG/7+cQSxgLQ6M1Codt1Cr5ERx0SqlcN6meCCyFthCjiquQMD8ygAAAA==";
 
     fn pub_key(pub_key_b64: &[u8]) -> PublicKey {
         let pub_key = BASE64.decode(pub_key_b64).unwrap();
@@ -361,28 +357,20 @@ mod tests {
     }
 
     #[test]
-    fn version_one_fixture_validates() {
-        let response = validator_for(RFC10049_PUB_KEY)
-            .validate(RFC10049_REQUEST, RFC10049_RESPONSE)
+    fn recorded_fixture_validates() {
+        let response = validator_for(P384_PUB_KEY)
+            .validate(P384_REQUEST, P384_RESPONSE)
             .unwrap();
-        assert_eq!(*response.srep().ver(), ProtocolVersion::RFC);
+        assert_eq!(*response.srep().ver(), ProtocolVersion::P384);
         assert_eq!(response.srep().midp(), 1_791_158_400);
     }
 
     #[test]
-    fn draft_fixture_validates() {
-        let response = validator_for(DRAFT_PUB_KEY)
-            .validate(DRAFT_REQUEST, DRAFT_RESPONSE)
-            .unwrap();
-        assert_eq!(*response.srep().ver(), ProtocolVersion::DRAFT);
-    }
-
-    #[test]
     fn validate_returns_the_parsed_response() {
-        let validated = validator_for(RFC10049_PUB_KEY)
-            .validate(RFC10049_REQUEST, RFC10049_RESPONSE)
+        let validated = validator_for(P384_PUB_KEY)
+            .validate(P384_REQUEST, P384_RESPONSE)
             .unwrap();
-        let parsed = Response::from_frame_bytes(RFC10049_RESPONSE).unwrap();
+        let parsed = Response::from_frame_bytes(P384_RESPONSE).unwrap();
 
         assert_eq!(validated.srep().midp(), parsed.srep().midp());
         assert_eq!(validated.srep().root(), parsed.srep().root());
@@ -390,63 +378,80 @@ mod tests {
 
     #[test]
     fn truncated_response_is_invalid_message() {
-        match validator_for(RFC10049_PUB_KEY).validate(RFC10049_REQUEST, &RFC10049_RESPONSE[..100])
-        {
+        match validator_for(P384_PUB_KEY).validate(P384_REQUEST, &P384_RESPONSE[..100]) {
             Err(ValidationError::InvalidMessage(_)) => {}
             other => panic!("expected InvalidMessage, got {other:?}"),
         }
     }
 
     #[test]
-    fn signatures_verify_only_with_their_version_context_strings() {
+    fn signatures_do_not_verify_with_the_rfc_context_strings() {
         use roughenough_protocol::tag::Tag;
 
-        for (response_bytes, pub_key_b64, own, other) in [
-            (
-                RFC10049_RESPONSE,
-                RFC10049_PUB_KEY,
-                ProtocolVersion::RFC,
-                ProtocolVersion::DRAFT,
-            ),
-            (
-                DRAFT_RESPONSE,
-                DRAFT_PUB_KEY,
-                ProtocolVersion::DRAFT,
-                ProtocolVersion::RFC,
-            ),
-        ] {
-            let response = Response::from_frame_bytes(response_bytes).unwrap();
-            let long_term_key = BASE64.decode(pub_key_b64).unwrap();
-            let dele = received_value(response_bytes, &[Tag::CERT, Tag::DELE]).unwrap();
-            let srep = received_value(response_bytes, &[Tag::SREP]).unwrap();
-            let dele_sig = response.cert().sig().as_ref();
-            let srep_sig = response.sig().as_ref();
-            let online_key = response.cert().dele().pubk().as_ref();
+        // RFC 10049 sections 5.2.2 and 5.2.5; the variant replaces both strings
+        const RFC_DELE_PREFIX: &[u8] = b"Roughtime v1 delegation signature\x00";
+        const RFC_SREP_PREFIX: &[u8] = b"Roughtime v1 response signature\x00";
 
-            assert!(verify_with_context(
-                &long_term_key,
-                own.dele_prefix(),
-                dele,
-                dele_sig
-            ));
-            assert!(!verify_with_context(
-                &long_term_key,
-                other.dele_prefix(),
-                dele,
-                dele_sig
-            ));
-            assert!(verify_with_context(
-                online_key,
-                own.srep_prefix(),
-                srep,
-                srep_sig
-            ));
-            assert!(!verify_with_context(
-                online_key,
-                other.srep_prefix(),
-                srep,
-                srep_sig
-            ));
+        let response = Response::from_frame_bytes(P384_RESPONSE).unwrap();
+        let long_term_key = BASE64.decode(P384_PUB_KEY).unwrap();
+        let dele = received_value(P384_RESPONSE, &[Tag::CERT, Tag::DELE]).unwrap();
+        let srep = received_value(P384_RESPONSE, &[Tag::SREP]).unwrap();
+        let dele_sig = response.cert().sig().as_ref();
+        let srep_sig = response.sig().as_ref();
+        let online_key = response.cert().dele().pubk().as_ref();
+        let version = ProtocolVersion::P384;
+
+        let dele_verifies = |prefix| verify_with_context(&long_term_key, prefix, dele, dele_sig);
+        let srep_verifies = |prefix| verify_with_context(online_key, prefix, srep, srep_sig);
+
+        assert!(dele_verifies(version.dele_prefix()));
+        assert!(!dele_verifies(RFC_DELE_PREFIX));
+        assert!(srep_verifies(version.srep_prefix()));
+        assert!(!srep_verifies(RFC_SREP_PREFIX));
+    }
+
+    /// The recorded response with `s` of the signature at `sig_path` replaced by `n - s`:
+    /// the other signature that plain ECDSA accepts for the same message
+    fn response_with_high_s(sig_path: &[roughenough_protocol::tag::Tag]) -> Vec<u8> {
+        use roughenough_common::p384;
+        use roughenough_protocol::header::find_value_range;
+        use roughenough_protocol::wire::FRAME_OVERHEAD;
+
+        let mut response_bytes = P384_RESPONSE.to_vec();
+        let message = &response_bytes[FRAME_OVERHEAD..];
+        let sig_range = find_value_range(message, sig_path).unwrap();
+        let start = FRAME_OVERHEAD + sig_range.start;
+        let end = FRAME_OVERHEAD + sig_range.end;
+
+        let mut signature: [u8; p384::SIGNATURE_LEN] =
+            response_bytes[start..end].try_into().unwrap();
+        assert!(p384::is_low_s(&signature));
+        p384::negate_s(&mut signature);
+        response_bytes[start..end].copy_from_slice(&signature);
+        response_bytes
+    }
+
+    #[test]
+    fn high_s_response_signature_is_rejected() {
+        use roughenough_protocol::tag::Tag;
+
+        let response_bytes = response_with_high_s(&[Tag::SIG]);
+
+        match validator_for(P384_PUB_KEY).validate(P384_REQUEST, &response_bytes) {
+            Err(BadSignature(msg)) => assert!(msg.contains("SREP")),
+            other => panic!("expected BadSignature, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn high_s_delegation_signature_is_rejected() {
+        use roughenough_protocol::tag::Tag;
+
+        let response_bytes = response_with_high_s(&[Tag::CERT, Tag::SIG]);
+
+        match validator_for(P384_PUB_KEY).validate(P384_REQUEST, &response_bytes) {
+            Err(BadSignature(msg)) => assert!(msg.contains("DELE")),
+            other => panic!("expected BadSignature, got {other:?}"),
         }
     }
 
@@ -455,33 +460,24 @@ mod tests {
         use roughenough_protocol::ToFrame;
         use roughenough_protocol::request::Request;
 
-        // RFC 7: "version numbers not in the request" make a response invalid
-        let response = Response::from_frame_bytes(RFC10049_RESPONSE).unwrap();
-        let request = Request::new_with_versions(response.nonc(), &[ProtocolVersion::DRAFT]);
+        // RFC 7: "version numbers not in the request" make a response invalid. Here the
+        // request offered only RFC version 1.
+        let response = Response::from_frame_bytes(P384_RESPONSE).unwrap();
+        let request = Request::new_with_versions(response.nonc(), &[ProtocolVersion::RFC]);
         let request_bytes = request.as_frame_bytes().unwrap();
 
-        match validator_for(RFC10049_PUB_KEY).validate(&request_bytes, RFC10049_RESPONSE) {
-            Err(ValidationError::UnofferedVersion(v)) => assert_eq!(v, ProtocolVersion::RFC),
-            other => panic!("expected UnofferedVersion, got {other:?}"),
-        }
-
-        // A draft response to a client that offered only version 1
-        let response = Response::from_frame_bytes(DRAFT_RESPONSE).unwrap();
-        let request = Request::new(response.nonc());
-        let request_bytes = request.as_frame_bytes().unwrap();
-
-        match validator_for(DRAFT_PUB_KEY).validate(&request_bytes, DRAFT_RESPONSE) {
-            Err(ValidationError::UnofferedVersion(v)) => assert_eq!(v, ProtocolVersion::DRAFT),
+        match validator_for(P384_PUB_KEY).validate(&request_bytes, P384_RESPONSE) {
+            Err(ValidationError::UnofferedVersion(v)) => assert_eq!(v, ProtocolVersion::P384),
             other => panic!("expected UnofferedVersion, got {other:?}"),
         }
     }
 
     #[test]
     fn dele_signature_is_validated() {
-        let response = Response::from_frame_bytes(DRAFT_RESPONSE).unwrap();
-        let long_term_key = pub_key(DRAFT_PUB_KEY);
+        let response = Response::from_frame_bytes(P384_RESPONSE).unwrap();
+        let long_term_key = pub_key(P384_PUB_KEY);
 
-        check_dele_signature(&long_term_key, DRAFT_RESPONSE, &response).unwrap();
+        check_dele_signature(&long_term_key, P384_RESPONSE, &response).unwrap();
     }
 
     #[test]
@@ -502,7 +498,7 @@ mod tests {
         use roughenough_protocol::tag::Tag;
         use roughenough_protocol::wire::FRAME_OVERHEAD;
 
-        let mut response_bytes = DRAFT_RESPONSE.to_vec();
+        let mut response_bytes = P384_RESPONSE.to_vec();
 
         // Corrupt the last byte of the DELE value (high byte of MAXT) in the
         // received bytes; the message still parses but the signature is broken
@@ -511,7 +507,7 @@ mod tests {
         response_bytes[FRAME_OVERHEAD + dele_range.end - 1] ^= 0xff;
 
         let response = Response::from_frame_bytes(&response_bytes).unwrap();
-        let long_term_key = pub_key(DRAFT_PUB_KEY);
+        let long_term_key = pub_key(P384_PUB_KEY);
 
         match check_dele_signature(&long_term_key, &response_bytes, &response) {
             Err(BadSignature(msg)) => assert!(msg.contains("DELE")), // ok, expected failure
@@ -545,7 +541,7 @@ mod tests {
 
     #[test]
     fn midpoint_is_validated() {
-        let response1 = Response::from_frame_bytes(DRAFT_RESPONSE).unwrap();
+        let response1 = Response::from_frame_bytes(P384_RESPONSE).unwrap();
 
         // Happy-path should pass
         check_midpoint(&response1).unwrap();
@@ -553,7 +549,7 @@ mod tests {
 
     #[test]
     fn midpoint_outside_of_dele_bounds_is_detected() {
-        let response = Response::from_frame_bytes(DRAFT_RESPONSE).unwrap();
+        let response = Response::from_frame_bytes(P384_RESPONSE).unwrap();
 
         //
         // Change request so that the midpoint is *before* MINT
@@ -600,7 +596,7 @@ mod tests {
         let request = RequestPlain::new(&nonce);
         let request_bytes = request.as_bytes().unwrap();
 
-        let response = Response::from_frame_bytes(DRAFT_RESPONSE).unwrap();
+        let response = Response::from_frame_bytes(P384_RESPONSE).unwrap();
 
         // This should fail because the response was for a different nonce
         match check_merkle_proof(&request_bytes, &response) {
@@ -618,8 +614,8 @@ mod tests {
         let request_bytes = test_request_bytes();
         let (pub_key, response_bytes) = signed_response(
             &request_bytes,
-            ProtocolVersion::RFC,
-            &[ProtocolVersion::RFC],
+            ProtocolVersion::P384,
+            &[ProtocolVersion::P384],
             true,
         );
         let validator = ResponseValidator::new(Some(pub_key));
@@ -630,56 +626,63 @@ mod tests {
 
     #[test]
     fn vers_without_ver_is_rejected() {
-        let request_bytes = test_request_bytes();
-        let (pub_key, response_bytes) = signed_response(
-            &request_bytes,
-            ProtocolVersion::RFC,
-            &[ProtocolVersion::DRAFT],
-            false,
-        );
+        use roughenough_protocol::tags::{SignedResponse, SupportedVersions};
 
-        // The reporting path validates with `validate` alone, so it still accepts the response
-        let validator = ResponseValidator::new(Some(pub_key));
-        let response = validator.validate(&request_bytes, &response_bytes).unwrap();
+        // The typed list can hold a version the parser would drop
+        let mut srep = SignedResponse::default();
+        srep.set_ver(ProtocolVersion::P384);
+        srep.set_vers(&SupportedVersions::new(&[ProtocolVersion::RFC]));
+        let mut response = Response::default();
+        response.set_srep(srep);
 
         match check_vers_contains_ver(&response) {
             Err(ValidationError::VerNotInVers { ver, vers }) => {
-                assert_eq!(ver, ProtocolVersion::RFC);
-                assert_eq!(vers, vec![ProtocolVersion::DRAFT]);
+                assert_eq!(ver, ProtocolVersion::P384);
+                assert_eq!(vers, vec![ProtocolVersion::RFC]);
             }
             other => panic!("expected VerNotInVers, got {other:?}"),
         }
     }
 
-    /// VERS of a server supporting version 1 and every draft: 1, 0x80000001, ..., 0x8000000c
-    fn rfc_and_all_drafts() -> Vec<u32> {
-        let drafts = 0x8000_0001..=ProtocolVersion::DRAFT.as_u32();
-        std::iter::once(ProtocolVersion::RFC.as_u32())
-            .chain(drafts)
-            .collect()
+    #[test]
+    fn received_vers_without_a_known_version_is_invalid_message() {
+        use roughenough_protocol::error::Error;
+
+        // A correctly signed response whose VERS lists only RFC version 1
+        let request_bytes = test_request_bytes();
+        let (pub_key, response_bytes) = signed_response(
+            &request_bytes,
+            ProtocolVersion::P384,
+            &[ProtocolVersion::RFC],
+            false,
+        );
+
+        let validator = ResponseValidator::new(Some(pub_key));
+        match validator.validate(&request_bytes, &response_bytes) {
+            Err(ValidationError::InvalidMessage(Error::NoSupportedVersions)) => (),
+            other => panic!("expected NoSupportedVersions, got {other:?}"),
+        }
     }
 
-    fn draft_only_request_bytes() -> Vec<u8> {
-        use roughenough_protocol::ToFrame;
-        use roughenough_protocol::request::Request;
-        use roughenough_protocol::tags::Nonce;
-
-        let nonce = Nonce::from([0x42; 32]);
-        let request = Request::new_with_versions(&nonce, &[ProtocolVersion::DRAFT]);
-        request.as_frame_bytes().unwrap()
+    /// `count` ascending versions: version 1, then consecutive experimental versions
+    /// ending at the one this client speaks
+    fn versions_ending_at_p384(count: u32) -> Vec<u32> {
+        let last = ProtocolVersion::P384.as_u32();
+        let experimental = (0..count - 1).map(|i| last - (count - 2) + i);
+        std::iter::once(1u32).chain(experimental).collect()
     }
 
     #[test]
-    fn draft_reply_listing_thirteen_versions_validates() {
-        // A draft-only query answered by a server that advertises 13 versions. The selected
-        // draft version sorts last in VERS, behind eleven versions this client does not know.
-        let wire_vers = rfc_and_all_drafts();
+    fn reply_listing_thirteen_versions_validates() {
+        // The selected version sorts last in VERS, behind twelve versions this client
+        // does not know
+        let wire_vers = versions_ending_at_p384(13);
         assert_eq!(wire_vers.len(), 13);
 
-        let request_bytes = draft_only_request_bytes();
+        let request_bytes = test_request_bytes();
         let (pub_key, response_bytes) = signed_response_with_wire_vers(
             &request_bytes,
-            ProtocolVersion::DRAFT,
+            ProtocolVersion::P384,
             &wire_vers,
             false,
         );
@@ -688,24 +691,20 @@ mod tests {
         let response = validator.validate(&request_bytes, &response_bytes).unwrap();
 
         check_vers_contains_ver(&response).unwrap();
-        assert_eq!(response.srep().ver(), &ProtocolVersion::DRAFT);
-        assert_eq!(
-            response.srep().vers().versions(),
-            &[ProtocolVersion::RFC, ProtocolVersion::DRAFT]
-        );
+        assert_eq!(response.srep().ver(), &ProtocolVersion::P384);
+        assert_eq!(response.srep().vers().versions(), &[ProtocolVersion::P384]);
     }
 
     #[test]
-    fn draft_reply_listing_thirty_two_versions_validates() {
+    fn reply_listing_thirty_two_versions_validates() {
         // The longest VERS that RFC 5.2.5 permits
-        let experimental = 0x8000_0001..=0x8000_001f_u32;
-        let wire_vers: Vec<u32> = std::iter::once(1u32).chain(experimental).collect();
+        let wire_vers = versions_ending_at_p384(32);
         assert_eq!(wire_vers.len(), 32);
 
-        let request_bytes = draft_only_request_bytes();
+        let request_bytes = test_request_bytes();
         let (pub_key, response_bytes) = signed_response_with_wire_vers(
             &request_bytes,
-            ProtocolVersion::DRAFT,
+            ProtocolVersion::P384,
             &wire_vers,
             false,
         );
@@ -720,14 +719,13 @@ mod tests {
     fn reply_listing_thirty_three_versions_is_invalid_message() {
         use roughenough_protocol::error::Error;
 
-        let experimental = 0x8000_0001..=0x8000_0020_u32;
-        let wire_vers: Vec<u32> = std::iter::once(1u32).chain(experimental).collect();
+        let wire_vers = versions_ending_at_p384(33);
         assert_eq!(wire_vers.len(), 33);
 
-        let request_bytes = draft_only_request_bytes();
+        let request_bytes = test_request_bytes();
         let (pub_key, response_bytes) = signed_response_with_wire_vers(
             &request_bytes,
-            ProtocolVersion::DRAFT,
+            ProtocolVersion::P384,
             &wire_vers,
             false,
         );
@@ -745,13 +743,13 @@ mod tests {
     fn reply_repeating_a_version_is_invalid_message() {
         use roughenough_protocol::error::Error;
 
-        let draft = ProtocolVersion::DRAFT.as_u32();
-        let wire_vers = [1, draft, draft];
+        let version = ProtocolVersion::P384.as_u32();
+        let wire_vers = [1, version, version];
 
-        let request_bytes = draft_only_request_bytes();
+        let request_bytes = test_request_bytes();
         let (pub_key, response_bytes) = signed_response_with_wire_vers(
             &request_bytes,
-            ProtocolVersion::DRAFT,
+            ProtocolVersion::P384,
             &wire_vers,
             false,
         );
@@ -761,7 +759,7 @@ mod tests {
 
         match result {
             Err(ValidationError::InvalidMessage(Error::UnorderedVersion(2, value))) => {
-                assert_eq!(value, draft);
+                assert_eq!(value, version);
             }
             other => panic!("expected UnorderedVersion, got {other:?}"),
         }
@@ -772,8 +770,8 @@ mod tests {
         let request_bytes = test_request_bytes();
         let (_, response_bytes) = signed_response(
             &request_bytes,
-            ProtocolVersion::RFC,
-            &[ProtocolVersion::RFC, ProtocolVersion::DRAFT],
+            ProtocolVersion::P384,
+            &[ProtocolVersion::RFC, ProtocolVersion::P384],
             false,
         );
         let response = Response::from_frame_bytes(&response_bytes).unwrap();

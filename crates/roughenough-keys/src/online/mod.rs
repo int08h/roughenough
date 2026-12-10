@@ -1,4 +1,4 @@
-pub(crate) mod aws_lc_ed25519;
+pub(crate) mod keypair;
 mod onlinekey;
 
 pub use onlinekey::OnlineKey;

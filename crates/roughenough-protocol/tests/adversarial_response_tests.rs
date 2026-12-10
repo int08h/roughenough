@@ -10,7 +10,7 @@ use roughenough_protocol::util::test_utils::{
 use roughenough_protocol::wire::FromFrame;
 
 /// A valid framed response with an 8-element PATH (INDX 2)
-const VALID_RESPONSE: &[u8] = include_bytes!("../testdata/rfc-response.path8.index2.4c16c619");
+const VALID_RESPONSE: &[u8] = include_bytes!("../testdata/p384-response.path6.index2.4c16c619");
 
 /// The raw message bytes (framing stripped) of the valid response
 fn valid_msg() -> Vec<u8> {
@@ -306,10 +306,13 @@ fn framed_with_vers(versions: &[u32]) -> Vec<u8> {
     frame(&replace_value(&msg, *b"SREP", &new_srep))
 }
 
-/// Version 1 followed by `count - 1` consecutive experimental versions
-/// starting at 0x80000001
+/// `count` ascending versions: version 1, then consecutive experimental versions ending
+/// at the one this implementation recognizes
 fn rfc_then_experimental(count: u32) -> Vec<u32> {
-    let experimental = (0..count - 1).map(|i| 0x8000_0001 + i);
+    use roughenough_protocol::tags::ProtocolVersion;
+
+    let last = ProtocolVersion::P384.as_u32();
+    let experimental = (0..count - 1).map(|i| last - (count - 2) + i);
     std::iter::once(1u32).chain(experimental).collect()
 }
 
@@ -322,10 +325,7 @@ fn vers_listing_13_versions_keeps_the_draft_version() {
     let framed = framed_with_vers(&rfc_then_experimental(13));
 
     let response = Response::from_frame_bytes(&framed).unwrap();
-    assert_eq!(
-        response.srep().vers().versions(),
-        &[ProtocolVersion::RFC, ProtocolVersion::DRAFT]
-    );
+    assert_eq!(response.srep().vers().versions(), &[ProtocolVersion::P384]);
 }
 
 #[test]
@@ -335,10 +335,7 @@ fn vers_of_exactly_32_versions_parses() {
     let framed = framed_with_vers(&rfc_then_experimental(32));
 
     let response = Response::from_frame_bytes(&framed).unwrap();
-    assert_eq!(
-        response.srep().vers().versions(),
-        &[ProtocolVersion::RFC, ProtocolVersion::DRAFT]
-    );
+    assert_eq!(response.srep().vers().versions(), &[ProtocolVersion::P384]);
 }
 
 #[test]

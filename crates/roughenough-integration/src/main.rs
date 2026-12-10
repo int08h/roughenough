@@ -9,8 +9,8 @@ use std::time::Duration;
 use std::{fs, io, thread};
 
 /// Public key for the all-zero test seed
-const ZERO_SEED_PUBKEY: &str = "3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29";
-const UNKNOWN_PUBKEY: &str = "4242424242424242424242424242424242424242424242424242424242424242";
+const ZERO_SEED_PUBKEY: &str = "0381040a3e4c47a71ab651352dd3923296d9e8fe0ff04e5512288b67139f9f2e46bd76da56782e191506ac6733944b2669000000";
+const UNKNOWN_PUBKEY: &str = "02424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242000000";
 const TIMEOUT_MSG: &str = "timeout waiting for server response";
 
 #[derive(Debug)]
@@ -32,20 +32,9 @@ const CASES: &[Case] = &[
         expect: Expect::Success,
     },
     Case {
-        name: "offers version 1",
-        args: &["-P", "1", "-k", ZERO_SEED_PUBKEY],
+        name: "single request",
+        args: &["-k", ZERO_SEED_PUBKEY],
         expect: Expect::Success,
-    },
-    Case {
-        name: "offers version 1 and draft",
-        args: &["-P", "both", "-k", ZERO_SEED_PUBKEY],
-        expect: Expect::Success,
-    },
-    // RFC 5.1.1: no common version, so the server ignores the request
-    Case {
-        name: "offers only draft",
-        args: &["-P", "19", "-t", "1", "-k", ZERO_SEED_PUBKEY],
-        expect: Expect::Timeout,
     },
     // RFC 5.2: SRV commits to a key the server does not hold
     Case {

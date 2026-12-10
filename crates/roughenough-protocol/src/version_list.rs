@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn wire_roundtrip() {
-        let versions = VersionList::new(&[ProtocolVersion::DRAFT]);
+        let versions = VersionList::new(&[ProtocolVersion::P384]);
 
         let wire_size = versions.wire_size();
         let mut buf = vec![0u8; wire_size];
@@ -172,22 +172,22 @@ mod tests {
 
     #[test]
     fn new() {
-        let versions = VersionList::new(&[ProtocolVersion::DRAFT]);
-        assert_eq!(versions.versions(), &[ProtocolVersion::DRAFT]);
-        assert!(versions.versions().contains(&ProtocolVersion::DRAFT));
+        let versions = VersionList::new(&[ProtocolVersion::P384]);
+        assert_eq!(versions.versions(), &[ProtocolVersion::P384]);
+        assert!(versions.versions().contains(&ProtocolVersion::P384));
     }
 
     #[test]
     fn zero_versions() {
         let versions = VersionList::new(&[]);
         assert!(versions.versions().is_empty());
-        assert!(!versions.versions().contains(&ProtocolVersion::DRAFT));
+        assert!(!versions.versions().contains(&ProtocolVersion::P384));
     }
 
     #[test]
     fn max_versions() {
         let tmp = (0..VersionList::MAX_VERSIONS * 2)
-            .map(|_| ProtocolVersion::DRAFT)
+            .map(|_| ProtocolVersion::P384)
             .collect::<Vec<_>>();
 
         let versions = VersionList::new(&tmp);
@@ -200,35 +200,36 @@ mod tests {
     fn push_back_appends_in_order() {
         let mut versions = VersionList::default();
 
+        // The list stores whatever it is given; RFC stands in for a second distinct value
         versions.push_back(ProtocolVersion::RFC);
         assert_eq!(versions.versions(), &[ProtocolVersion::RFC]);
         assert!(versions.versions().contains(&ProtocolVersion::RFC));
-        assert!(!versions.versions().contains(&ProtocolVersion::DRAFT));
+        assert!(!versions.versions().contains(&ProtocolVersion::P384));
 
-        versions.push_back(ProtocolVersion::DRAFT);
+        versions.push_back(ProtocolVersion::P384);
         assert_eq!(
             versions.versions(),
-            &[ProtocolVersion::RFC, ProtocolVersion::DRAFT]
+            &[ProtocolVersion::RFC, ProtocolVersion::P384]
         );
-        assert!(versions.versions().contains(&ProtocolVersion::DRAFT));
+        assert!(versions.versions().contains(&ProtocolVersion::P384));
         assert_eq!(versions.wire_size(), 2 * size_of::<ProtocolVersion>());
     }
 
     #[test]
     fn push_back_matches_new() {
         let mut pushed = VersionList::new(&[ProtocolVersion::RFC]);
-        pushed.push_back(ProtocolVersion::DRAFT);
+        pushed.push_back(ProtocolVersion::P384);
 
-        let built = VersionList::new(&[ProtocolVersion::RFC, ProtocolVersion::DRAFT]);
+        let built = VersionList::new(&[ProtocolVersion::RFC, ProtocolVersion::P384]);
         assert_eq!(pushed, built);
     }
 
     #[test]
     #[should_panic(expected = "already full")]
     fn push_back_panics_when_full() {
-        let tmp = [ProtocolVersion::DRAFT; VersionList::MAX_VERSIONS];
+        let tmp = [ProtocolVersion::P384; VersionList::MAX_VERSIONS];
         let mut versions = VersionList::new(&tmp);
-        versions.push_back(ProtocolVersion::RFC);
+        versions.push_back(ProtocolVersion::P384);
     }
 
     #[test]
@@ -237,28 +238,31 @@ mod tests {
         // supplied by the client."
         let mut buf = Vec::new();
         buf.extend_from_slice(&0x00000005u32.to_le_bytes());
-        buf.extend_from_slice(&ProtocolVersion::DRAFT.as_u32().to_le_bytes());
+        buf.extend_from_slice(&ProtocolVersion::P384.as_u32().to_le_bytes());
 
         let mut cursor = ParseCursor::new(&mut buf);
         let versions = VersionList::from_wire(&mut cursor).unwrap();
 
-        assert_eq!(versions.versions(), &[ProtocolVersion::DRAFT]);
+        assert_eq!(versions.versions(), &[ProtocolVersion::P384]);
         assert_eq!(cursor.remaining(), 0);
     }
 
     #[test]
     fn other_experimental_versions_are_ignored() {
-        // Only 0x8000000c is recognized in the RFC 12.2 experimental range
+        // Only 0x80000384 is recognized: not RFC version 1, not the pre-RFC draft
+        // version 0x8000000c, and not its neighbors in the RFC 12.2 experimental range
         let mut buf = Vec::new();
         buf.extend_from_slice(&0x00000001u32.to_le_bytes());
-        buf.extend_from_slice(&0x8000000bu32.to_le_bytes());
         buf.extend_from_slice(&0x8000000cu32.to_le_bytes());
+        buf.extend_from_slice(&0x80000383u32.to_le_bytes());
+        buf.extend_from_slice(&0x80000384u32.to_le_bytes());
+        buf.extend_from_slice(&0x80000385u32.to_le_bytes());
 
         let mut cursor = ParseCursor::new(&mut buf);
         let versions = VersionList::from_wire(&mut cursor).unwrap();
 
         let values: Vec<u32> = versions.versions().iter().map(|v| v.as_u32()).collect();
-        assert_eq!(values, vec![0x00000001, 0x8000000c]);
+        assert_eq!(values, vec![0x80000384]);
         assert_eq!(cursor.remaining(), 0);
     }
 
@@ -280,7 +284,7 @@ mod tests {
     fn unknown_versions_must_still_be_ordered() {
         // Ordering is enforced on the raw wire values, unknown or not
         let mut buf = Vec::new();
-        buf.extend_from_slice(&ProtocolVersion::DRAFT.as_u32().to_le_bytes());
+        buf.extend_from_slice(&ProtocolVersion::P384.as_u32().to_le_bytes());
         buf.extend_from_slice(&0x00000005u32.to_le_bytes());
 
         let mut cursor = ParseCursor::new(&mut buf);
@@ -296,28 +300,26 @@ mod tests {
         values.iter().flat_map(|v| v.to_le_bytes()).collect()
     }
 
-    /// Version 1 followed by `count - 1` consecutive experimental versions
-    /// starting at 0x80000001
+    /// `count` ascending versions: version 1, then consecutive experimental versions
+    /// ending at the one this implementation recognizes
     fn rfc_then_experimental(count: u32) -> Vec<u32> {
-        let experimental = (0..count - 1).map(|i| 0x8000_0001 + i);
+        let last = ProtocolVersion::P384.as_u32();
+        let experimental = (0..count - 1).map(|i| last - (count - 2) + i);
         std::iter::once(1u32).chain(experimental).collect()
     }
 
     #[test]
     fn known_version_after_many_unknown_versions_is_kept() {
-        // A server supporting version 1 and every draft: 1, 0x80000001, ...,
-        // 0x8000000c. The draft this implementation recognizes is the 13th entry.
+        // A peer listing version 1 and a run of experimental versions. The one this
+        // implementation recognizes is the 13th entry.
         let values = rfc_then_experimental(13);
-        assert_eq!(values.last(), Some(&ProtocolVersion::DRAFT.as_u32()));
+        assert_eq!(values.last(), Some(&ProtocolVersion::P384.as_u32()));
         let mut buf = wire_bytes(&values);
 
         let mut cursor = ParseCursor::new(&mut buf);
         let versions = VersionList::from_wire(&mut cursor).unwrap();
 
-        assert_eq!(
-            versions.versions(),
-            &[ProtocolVersion::RFC, ProtocolVersion::DRAFT]
-        );
+        assert_eq!(versions.versions(), &[ProtocolVersion::P384]);
         assert_eq!(cursor.remaining(), 0);
     }
 
@@ -329,10 +331,7 @@ mod tests {
         let mut cursor = ParseCursor::new(&mut buf);
         let versions = VersionList::from_wire(&mut cursor).unwrap();
 
-        assert_eq!(
-            versions.versions(),
-            &[ProtocolVersion::RFC, ProtocolVersion::DRAFT]
-        );
+        assert_eq!(versions.versions(), &[ProtocolVersion::P384]);
         assert_eq!(cursor.remaining(), 0);
     }
 
@@ -354,20 +353,20 @@ mod tests {
     #[test]
     fn repeated_known_version_is_rejected() {
         // RFC 5.1.1: "The version numbers MUST NOT repeat"
-        let mut buf = wire_bytes(&[1, 1]);
+        let mut buf = wire_bytes(&[0x80000384, 0x80000384]);
 
         let mut cursor = ParseCursor::new(&mut buf);
         let result = VersionList::from_wire(&mut cursor);
 
         match result.unwrap_err() {
-            UnorderedVersion(1, 0x00000001) => (), // ok, expected
+            UnorderedVersion(1, 0x80000384) => (), // ok, expected
             e => panic!("unexpected error: {e:?}"),
         }
     }
 
     #[test]
     fn repeated_unknown_version_is_rejected() {
-        let mut buf = wire_bytes(&[1, 5, 5, ProtocolVersion::DRAFT.as_u32()]);
+        let mut buf = wire_bytes(&[1, 5, 5, ProtocolVersion::P384.as_u32()]);
 
         let mut cursor = ParseCursor::new(&mut buf);
         let result = VersionList::from_wire(&mut cursor);
@@ -380,32 +379,32 @@ mod tests {
 
     #[test]
     fn more_repeats_than_capacity_is_an_error_not_a_panic() {
-        let values = vec![1u32; VersionList::MAX_VERSIONS + 1];
+        let values = vec![0x80000384u32; VersionList::MAX_VERSIONS + 1];
         let mut buf = wire_bytes(&values);
 
         let mut cursor = ParseCursor::new(&mut buf);
         let result = VersionList::from_wire(&mut cursor);
 
-        assert!(matches!(result, Err(UnorderedVersion(1, 0x00000001))));
+        assert!(matches!(result, Err(UnorderedVersion(1, 0x80000384))));
     }
 
     #[test]
     fn leading_zero_version_is_not_a_repeat() {
         // Zero is an unknown version like any other; it must not be mistaken
         // for a repeat of some initial "no prior value" state
-        let mut buf = wire_bytes(&[0, 1]);
+        let mut buf = wire_bytes(&[0, 0x80000384]);
 
         let mut cursor = ParseCursor::new(&mut buf);
         let versions = VersionList::from_wire(&mut cursor).unwrap();
 
-        assert_eq!(versions.versions(), &[ProtocolVersion::RFC]);
+        assert_eq!(versions.versions(), &[ProtocolVersion::P384]);
     }
 
     #[test]
     fn versions_out_of_order() {
-        // Wire values in descending order: 0x8000000c followed by 0x00000000
+        // Wire values in descending order: 0x80000384 followed by 0x00000000
         let mut buf = Vec::new();
-        buf.extend_from_slice(&ProtocolVersion::DRAFT.as_u32().to_le_bytes());
+        buf.extend_from_slice(&ProtocolVersion::P384.as_u32().to_le_bytes());
         buf.extend_from_slice(&0x00000000u32.to_le_bytes());
 
         // Attempt to deserialize - should fail because versions are not in ascending order

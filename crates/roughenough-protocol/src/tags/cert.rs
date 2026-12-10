@@ -164,13 +164,13 @@ mod tests {
     fn wrong_sig_size_is_rejected() {
         let mut bytes = Certificate::default().as_bytes().unwrap();
         // offsets[0] is DELE's start (byte 4 of the message); shrink it below
-        // the 64 bytes SIG requires
-        bytes[4..8].copy_from_slice(&60u32.to_le_bytes());
+        // the 96 bytes SIG requires
+        bytes[4..8].copy_from_slice(&92u32.to_le_bytes());
 
         let mut cursor = ParseCursor::new(&mut bytes);
         assert!(matches!(
             Certificate::from_wire(&mut cursor),
-            Err(Error::WrongTagSize(64, 60))
+            Err(Error::WrongTagSize(96, 92))
         ));
     }
 }

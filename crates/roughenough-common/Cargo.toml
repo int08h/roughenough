@@ -8,7 +8,7 @@ repository.workspace = true
 authors.workspace = true
 rust-version.workspace = true
 readme = "../../README.md"
-keywords = ["roughtime", "cryptography", "encoding", "utilities", "ed25519"]
+keywords = ["roughtime", "cryptography", "encoding", "utilities", "ecdsa"]
 categories = ["cryptography"]
 
 [dependencies]

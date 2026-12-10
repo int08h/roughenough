@@ -210,8 +210,8 @@ pub(crate) mod testing {
     use std::collections::VecDeque;
     use std::net::SocketAddr;
 
-    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
     use roughenough_common::clocksource::ClockSource;
+    use roughenough_common::p384::SigningKey;
     use roughenough_merkle::MerkleTree;
     use roughenough_protocol::request::Request;
     use roughenough_protocol::tags::{
@@ -230,18 +230,18 @@ pub(crate) mod testing {
 
     // Fixed seeds keep the long-term key stable across calls, so a client can be built with it
     // before any response exists.
-    fn long_term_key() -> Ed25519KeyPair {
-        Ed25519KeyPair::from_seed_unchecked(&[0x11; 32]).unwrap()
+    fn long_term_key() -> SigningKey {
+        SigningKey::from_seed(&[0x11; 32])
     }
 
-    fn online_key() -> Ed25519KeyPair {
-        Ed25519KeyPair::from_seed_unchecked(&[0x22; 32]).unwrap()
+    fn online_key() -> SigningKey {
+        SigningKey::from_seed(&[0x22; 32])
     }
 
     /// The long-term public key that signs every [`signed_response`]
     pub(crate) fn signed_response_key() -> PublicKey {
         let longterm = long_term_key();
-        PublicKey::try_from(longterm.public_key().as_ref()).unwrap()
+        PublicKey::from(*longterm.public_key())
     }
 
     /// A framed response to `request_bytes` carrying `ver` and `vers`, built by hand rather than
@@ -283,7 +283,7 @@ pub(crate) mod testing {
         let root = tree.compute_root();
 
         let mut dele = Delegation::default();
-        dele.set_pubk(PublicKey::try_from(online.public_key().as_ref()).unwrap());
+        dele.set_pubk(PublicKey::from(*online.public_key()));
         dele.set_mint(0);
         dele.set_maxt(u64::MAX);
         let dele_bytes = grease(dele.as_bytes().unwrap(), &[0xcc; 4]);
@@ -292,10 +292,7 @@ pub(crate) mod testing {
         to_sign.extend_from_slice(&dele_bytes);
         let dele_sig = longterm.sign(&to_sign);
 
-        let cert_bytes = build_msg(&[
-            (*b"SIG\x00", dele_sig.as_ref().to_vec()),
-            (*b"DELE", dele_bytes),
-        ]);
+        let cert_bytes = build_msg(&[(*b"SIG\x00", dele_sig.to_vec()), (*b"DELE", dele_bytes)]);
 
         let mut srep = SignedResponse::default();
         srep.set_ver(ver);
@@ -315,7 +312,7 @@ pub(crate) mod testing {
         let srep_sig = online.sign(&to_sign);
 
         let mut fields = vec![
-            (*b"SIG\x00", srep_sig.as_ref().to_vec()),
+            (*b"SIG\x00", srep_sig.to_vec()),
             (*b"NONC", request.nonc().as_ref().to_vec()),
             (*b"TYPE", 1u32.to_le_bytes().to_vec()),
             (*b"PATH", vec![]),

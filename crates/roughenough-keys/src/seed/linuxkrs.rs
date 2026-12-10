@@ -1,9 +1,9 @@
-//! Linux Key Retention Service (KRS) backend that keeps the Ed25519 seed in the kernel's
-//! thread-specific keyring.
+//! Linux Key Retention Service (KRS) backend that keeps the seed of the P-384 key in the
+//! kernel's thread-specific keyring.
 //!
 //! It would be nice if only the **signing operation** was available to the thread, not the seed
-//! contents. However, Linux doesn't support Ed25519 as a PKCS8 parsable asymmetric private key
-//! type. Only RSA are supported for that. :(
+//! contents. However, Linux doesn't support an ECDSA key as a PKCS8 parsable asymmetric private
+//! key type. Only RSA are supported for that. :(
 //!
 //! Load kernel modules
 //! ```text
@@ -25,13 +25,12 @@
 //! Verified OK
 //! ```
 //!
-//! But not for Ed25519
+//! But not for ECDSA P-384
 //! ```text
-//! $ openssl genpkey -algorithm ed25519 -out ed-private.pem
-//! $ openssl pkey -in ed-private.pem -pubout -out ed-public.pem
-//! $ openssl pkcs8 -in ed-private.pem -topk8 -outform DER -nocrypt -out ed-private.p8
-//! $ cat ed-private.p8 | keyctl padd asymmetric "a_name_for_the_key" @s
-//! add_key: Package not installed
+//! $ openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out ec-private.pem
+//! $ openssl pkcs8 -in ec-private.pem -topk8 -outform DER -nocrypt -out ec-private.p8
+//! $ cat ec-private.p8 | keyctl padd asymmetric "a_name_for_the_key" @s
+//! add_key: Bad message
 //! ```
 
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -42,14 +41,14 @@ use roughenough_protocol::tags::PublicKey;
 use tracing::{debug, error};
 use zeroize::Zeroizing;
 
-use crate::online::aws_lc_ed25519::KeyPair;
+use crate::online::keypair::KeyPair;
 use crate::seed::{BackendError, Seed, SeedBackend};
 
 const KEY_NAME: &str = "roughenough-seed";
 
 type Job = Box<dyn FnOnce(&KeyRing) + Send>;
 
-/// Linux Key Retention Service (KRS) backend that stores Ed25519 seed material in the kernel's
+/// Linux Key Retention Service (KRS) backend that stores the seed of the P-384 key in the kernel's
 /// thread-specific keyring. Since KeyRing is inherently thread-local, a dedicated worker thread
 /// owns the KeyRing and runs every operation as a job sent over a channel, enabling access from
 /// any thread while maintaining the KeyRing's thread-locality constraints.
@@ -226,7 +225,8 @@ impl Drop for LinuxKrsBackend {
 
 #[cfg(test)]
 mod tests {
-    use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
+    use roughenough_common::p384;
+    use roughenough_protocol::tags::Signature;
 
     use super::*;
     use crate::seed::SeedBackend;
@@ -303,12 +303,13 @@ mod tests {
                     // Sign data
                     let data = format!("thread {i} iteration {j}");
                     let signature = backend_clone.lock().unwrap().sign(data.as_bytes()).unwrap();
-                    assert_eq!(signature.len(), 64);
+                    assert_eq!(signature.len(), Signature::SIZE);
 
                     // Verify signature
                     let public_key = backend_clone.lock().unwrap().public_key();
-                    let verifier = UnparsedPublicKey::new(&ED25519, public_key.as_array());
-                    verifier.verify(data.as_bytes(), &signature).unwrap();
+                    let verified =
+                        p384::verify(public_key.as_ref(), data.as_bytes(), signature.as_ref());
+                    assert_eq!(verified, Ok(()));
                 }
             });
             handles.push(handle);

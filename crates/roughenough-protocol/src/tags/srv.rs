@@ -7,7 +7,8 @@ fixed_tag! {
     /// verify the response with.
     ///
     /// The value of the SRV tag is H(0xff || public_key) where public_key is the server's
-    /// long-term, 32-byte Ed25519 public key and H is the first 32-bytes of SHA-512.
+    /// long-term public key in its 52-byte encoding, padding included, and H is the first
+    /// 32 bytes of SHA-512.
     SrvCommitment, SIZE, "SRV"
 }
 

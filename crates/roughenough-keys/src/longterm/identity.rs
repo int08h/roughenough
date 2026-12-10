@@ -5,10 +5,10 @@ use roughenough_protocol::ToWire;
 use roughenough_protocol::tags::{Certificate, Delegation, ProtocolVersion, PublicKey};
 
 use crate::online::OnlineKey;
-use crate::online::aws_lc_ed25519::KeyPair;
+use crate::online::keypair::KeyPair;
 use crate::seed::SeedBackend;
 
-/// The server's long-term Ed25519 identity.
+/// The server's long-term ECDSA P-384 identity.
 pub struct LongTermIdentity {
     backend: Box<dyn SeedBackend>,
 }
@@ -46,7 +46,7 @@ impl LongTermIdentity {
             validity_length,
         );
 
-        let dele_prefix = ProtocolVersion::RFC.dele_prefix();
+        let dele_prefix = ProtocolVersion::P384.dele_prefix();
         let mut to_sign = dele_prefix.to_vec();
         to_sign.extend_from_slice(&dele.as_bytes().expect("DELE serialization should not fail"));
 

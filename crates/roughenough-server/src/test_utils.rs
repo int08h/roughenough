@@ -145,7 +145,7 @@ impl TestContext {
         self.response_handler.add_request(
             &request_bytes,
             request.clone(),
-            ProtocolVersion::RFC,
+            ProtocolVersion::P384,
             sock_addr,
         );
 

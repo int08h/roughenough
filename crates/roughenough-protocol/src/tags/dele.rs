@@ -194,13 +194,13 @@ mod tests {
 
         let mut bad = bytes.clone();
         // offsets[0] is MINT's start (byte 4 of the message); shrink it below
-        // the 32 bytes PUBK requires
-        bad[4..8].copy_from_slice(&28u32.to_le_bytes());
+        // the 52 bytes PUBK requires
+        bad[4..8].copy_from_slice(&48u32.to_le_bytes());
 
         let mut cursor = ParseCursor::new(&mut bad);
         assert!(matches!(
             Delegation::from_wire(&mut cursor),
-            Err(WrongTagSize(32, 28))
+            Err(WrongTagSize(52, 48))
         ));
     }
 

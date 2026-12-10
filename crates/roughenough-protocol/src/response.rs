@@ -253,22 +253,22 @@ mod tests {
     use crate::wire::FromFrame;
 
     #[test]
-    fn version_one_response_is_parsed() {
-        let raw = include_bytes!("../testdata/rfc10049-response.104172a3");
+    fn recorded_response_is_parsed() {
+        let raw = include_bytes!("../testdata/p384-response.104172a3");
         let response = Response::from_frame_bytes(raw).unwrap();
 
         assert_eq!(response.msg_type(), MessageType::Response);
         assert_eq!(response.indx(), 0);
         assert_eq!(response.nonc().as_ref()[..4], [0x10, 0x41, 0x72, 0xa3]);
-        assert_eq!(*response.srep().ver(), ProtocolVersion::RFC);
-        assert_eq!(response.srep().vers().versions(), &[ProtocolVersion::RFC]);
+        assert_eq!(*response.srep().ver(), ProtocolVersion::P384);
+        assert_eq!(response.srep().vers().versions(), &[ProtocolVersion::P384]);
         assert_eq!(response.srep().midp(), 1_791_158_400);
     }
 
     #[test]
     fn response_with_unknown_tag_is_parsed() {
         // RFC 7: "Clients MUST properly ignore undefined tags"
-        let raw = include_bytes!("../testdata/rfc-response.path8.index2.4c16c619");
+        let raw = include_bytes!("../testdata/p384-response.path6.index2.4c16c619");
         let msg = &raw[12..];
 
         // GREZ sorts after INDX at the top level
@@ -284,14 +284,14 @@ mod tests {
             response.nonc().as_ref()[..8],
             [0x4c, 0x16, 0xc6, 0x19, 0xd7, 0x71, 0x6f, 0xae]
         );
-        assert_eq!(*response.srep().ver(), ProtocolVersion::DRAFT);
+        assert_eq!(*response.srep().ver(), ProtocolVersion::P384);
     }
 
     #[test]
     fn srep_with_unknown_tag_is_parsed() {
         // RFC 9.2: new tags SHOULD be added to the SREP tag whenever possible,
         // so clients must tolerate unknown tags inside SREP
-        let raw = include_bytes!("../testdata/rfc-response.path8.index2.4c16c619");
+        let raw = include_bytes!("../testdata/p384-response.path6.index2.4c16c619");
         let msg = &raw[12..];
 
         let srep_range = value_range(msg, *b"SREP");
@@ -305,69 +305,21 @@ mod tests {
         let mut cursor = ParseCursor::new(&mut framed);
         let response = Response::from_frame(&mut cursor).unwrap();
 
-        assert_eq!(*response.srep().ver(), ProtocolVersion::DRAFT);
+        assert_eq!(*response.srep().ver(), ProtocolVersion::P384);
         assert_eq!(response.srep().radi(), 5);
-        assert_eq!(response.srep().midp(), 1748359193);
+        assert_eq!(response.srep().midp(), 1_791_158_400);
     }
 
     #[test]
     fn from_wire_on_known_bytes() {
-        let raw = include_bytes!("../testdata/rfc-response.path8.index2.4c16c619");
+        let raw = include_bytes!("../testdata/p384-response.path6.index2.4c16c619");
         let response = Response::from_frame_bytes(raw).unwrap();
 
-        // Response {
-        //     header: Header7 {
-        //         num_tags: 7,
-        //         offsets: [ 64, 96, 100, 356, 452, 604, ],
-        //         tags: [ SIG, NONC, TYPE, PATH, SREP, CERT, INDX, ],
-        //     },
-        //     signature: SIG(72c53051ad9773f484c6bdfd27e6595ce40a117ec3b86a41887b7135bd93f3238ef445939bd7d9c262f31e6a306ebeb41a4e436ef81ff21c8b9e0d3be22ae50a),
-        //     nonce: NONC(4c16c619d7716fae49552b3393fd07cff4c6f16a1ab5a2f7ce5240f94a6d1f29),
-        //     msg_type: Response,
-        //     path: PATH { num_paths: 8, data: 7148a705f7c562f0cb1f278aabca93133269453042eb8d554da4d6f0a1fbd7202cd76bb0939d911c623831205caef0602e9a62a115de2117a869eb3775a481edbb6f543d60a509f50560885423496fd085d0f2a63787b91d0ade26fdf3a6352807b417d43fbde735f33fbb36b7f8fa9cc68b6462e17629e88086ee8b7aefee74f8dd1237cf5b5d6ab8409278374639298404fd21561ba7caca142b9d0e5d574ec56a648e3393c8c612281516cea5af523660d40b3fe57141af51646b60b98a3a761ecd09f131bedf9ecf9c557d9b511b28a1e6c7950f854c3febc71b7f01d5f616d0ea810ac7d01f8c412203a49821bc4befa651e413b352fef04c97f1ef5730 },
-        //     srep: SignedResponse {
-        //         header: Header5 {
-        //             num_tags: 5,
-        //             offsets: [ 4, 8, 16, 24, ],
-        //             tags: [ VER, RADI, MIDP, VERS, ROOT, ],
-        //         },
-        //         version: Draft(0x8000000c),
-        //         radius: 5,
-        //         midpoint: 1748359193,
-        //         supported_versions: VERS {
-        //             // on the wire: [0x00000000, 0x8000000c]; 0x00000000 is
-        //             // unknown to this implementation and ignored when parsing
-        //             num_versions: 1,
-        //             versions: [ Draft(0x8000000c), ],
-        //         },
-        //         merkle_root: ROOT(1ecf2ead5837a00dc01d2875bdb16c2be094da36115dce7966e320e31345bb97),
-        //     },
-        //     cert: CERT {
-        //         header: Header2 {
-        //             num_tags: 2,
-        //             offsets: [ 64, ],
-        //             tags: [ SIG, DELE, ],
-        //         },
-        //         signature: SIG(2df7d5397611739c683f54b95359b11781d079b28b09bcf13d42d85868db48b8bafcbf0492ca836f615d3d88775c455c9443368f959cb90644c7093430ed4502),
-        //         delegation: DELE {
-        //             header: Header3 {
-        //                 num_tags: 3,
-        //                 offsets: [ 32, 40, ],
-        //                 tags: [ PUBK, MINT, MAXT, ],
-        //             },
-        //             public_key: PUBK(254e5d6fa2453dac9931cb7ae84c4e2790a69b390bac8f68b332db0d1c7dd6c7),
-        //             min_time: 0,
-        //             max_time: 18446744073709551615,
-        //         },
-        //     },
-        //     index: 2
-        // }
-
-        // Header offsets reflect the reconstructed canonical form: the original
-        // wire bytes carry a two-entry VERS [0x0, 0x8000000c] whose unknown 0x0
-        // entry is dropped during parsing, shrinking SREP by 4 bytes (the wire
-        // offsets were [64, 96, 100, 356, 452, 604])
-        assert_eq!(response.header().offsets(), [64, 96, 100, 356, 448, 600]);
+        // A 6-element PATH at INDX 2, from a batch of 64. Field sizes: SIG 96, NONC 32,
+        // TYPE 4, PATH 192, SREP 92, CERT 204 (SIG 96 and a 92-byte DELE holding the
+        // 52-byte PUBK), INDX 4. The signature, key, and root literals below are this
+        // recording's; they change when the fixture is regenerated.
+        assert_eq!(response.header().offsets(), [96, 128, 132, 324, 416, 620]);
         assert_eq!(
             response.header().tags(),
             [
@@ -381,12 +333,12 @@ mod tests {
             ]
         );
         assert_eq!(response.msg_type(), MessageType::Response);
-        assert_eq!(response.path().as_ref().len(), 256);
+        assert_eq!(response.path().as_ref().len(), 192);
         assert_eq!(response.indx(), 2);
 
         assert_eq!(
             response.sig().as_ref()[..8],
-            [0x72, 0xc5, 0x30, 0x51, 0xad, 0x97, 0x73, 0xf4]
+            [0x0d, 0xcd, 0x9e, 0x59, 0xf3, 0x1a, 0x42, 0xd9]
         );
         assert_eq!(
             response.nonc().as_ref()[..8],
@@ -394,45 +346,45 @@ mod tests {
         );
         assert_eq!(
             response.path().as_ref()[..8],
-            [0x71, 0x48, 0xa7, 0x05, 0xf7, 0xc5, 0x62, 0xf0]
+            [0xd3, 0x16, 0xb1, 0x95, 0xc5, 0x2e, 0xd0, 0x95]
         );
 
         let srep = response.srep();
-        // [4, 8, 16, 24] on the wire; the reconstructed VERS holds one entry
         assert_eq!(srep.header().offsets(), [4, 8, 16, 20]);
         assert_eq!(
             srep.header().tags(),
             [Tag::VER, Tag::RADI, Tag::MIDP, Tag::VERS, Tag::ROOT]
         );
-        assert_eq!(*srep.ver(), ProtocolVersion::DRAFT);
+        assert_eq!(*srep.ver(), ProtocolVersion::P384);
         assert_eq!(srep.radi(), 5);
-        assert_eq!(srep.midp(), 1748359193);
-        assert_eq!(srep.vers().versions(), &[ProtocolVersion::DRAFT]);
+        assert_eq!(srep.midp(), 1_791_158_400);
+        assert_eq!(srep.vers().versions(), &[ProtocolVersion::P384]);
         assert_eq!(srep.root().as_ref().len(), 32);
         assert_eq!(
             srep.root().as_ref()[..8],
-            [0x1e, 0xcf, 0x2e, 0xad, 0x58, 0x37, 0xa0, 0x0d]
+            [0xc7, 0x07, 0xf3, 0xcb, 0x91, 0xd5, 0xec, 0xdd]
         );
 
         let cert = response.cert();
-        assert_eq!(cert.header().offsets(), [64]);
+        assert_eq!(cert.header().offsets(), [96]);
         assert_eq!(cert.header().tags(), [Tag::SIG, Tag::DELE]);
-        assert_eq!(cert.sig().as_ref().len(), 64);
+        assert_eq!(cert.sig().as_ref().len(), 96);
         assert_eq!(
             cert.sig().as_ref()[..8],
-            [0x2d, 0xf7, 0xd5, 0x39, 0x76, 0x11, 0x73, 0x9c]
+            [0x01, 0xe4, 0xc3, 0x4e, 0x72, 0x1a, 0xe2, 0x18]
         );
 
         let dele = cert.dele();
-        assert_eq!(dele.header().offsets(), [32, 40]);
+        assert_eq!(dele.header().offsets(), [52, 60]);
         assert_eq!(dele.header().tags(), [Tag::PUBK, Tag::MINT, Tag::MAXT]);
         assert_eq!(dele.pubk().as_ref().len(), crate::tags::PublicKey::SIZE);
         assert_eq!(
             dele.pubk().as_ref()[..8],
-            [0x25, 0x4e, 0x5d, 0x6f, 0xa2, 0x45, 0x3d, 0xac]
+            [0x03, 0x52, 0x02, 0xe3, 0x8c, 0x97, 0xb6, 0xcf]
         );
-        assert_eq!(dele.mint(), 0);
-        assert_eq!(dele.maxt(), u64::MAX);
+        assert_eq!(dele.pubk().as_ref()[49..], [0, 0, 0]);
+        assert_eq!(dele.mint(), 1_791_158_400);
+        assert_eq!(dele.maxt(), 1_799_158_400);
     }
 
     /// Deterministic response with every field patterned, used by the golden
@@ -444,12 +396,12 @@ mod tests {
         let path = MerklePath::try_from(path_bytes.as_slice()).unwrap();
 
         let mut srep = SignedResponse::default();
-        srep.set_ver(ProtocolVersion::DRAFT);
+        srep.set_ver(ProtocolVersion::P384);
         srep.set_radi(5);
         srep.set_midp(0x1122334455667788);
         srep.set_vers(&SupportedVersions::new(&[
             ProtocolVersion::RFC,
-            ProtocolVersion::DRAFT,
+            ProtocolVersion::P384,
         ]));
         srep.set_root(&MerkleRoot::from([0xcd; 32]));
 
@@ -471,11 +423,11 @@ mod tests {
 
     #[test]
     fn golden_response_wire_bytes() {
-        // Byte-identity gate for response serialization refactors: the frame
-        // must match the fixture generated before the Phase 8 refactors
+        // Byte-identity gate for response serialization refactors. The fixture was
+        // encoded independently of this crate, from the RFC 10049 message layout.
         use crate::wire::ToFrame;
 
-        let expected: &[u8] = include_bytes!("../testdata/golden-response.phase8");
+        let expected: &[u8] = include_bytes!("../testdata/golden-response.p384");
         let framed = build_golden_response().as_frame_bytes().unwrap();
         assert_eq!(framed, expected, "response wire bytes changed");
     }
@@ -492,10 +444,10 @@ mod tests {
         let path = MerklePath::try_from(path_bytes.as_slice()).unwrap();
 
         let mut srep = SignedResponse::default();
-        srep.set_ver(ProtocolVersion::DRAFT);
+        srep.set_ver(ProtocolVersion::P384);
         srep.set_radi(5);
-        srep.set_midp(1748359193);
-        srep.set_vers(&SupportedVersions::new(&[ProtocolVersion::DRAFT]));
+        srep.set_midp(1_791_158_400);
+        srep.set_vers(&SupportedVersions::new(&[ProtocolVersion::P384]));
         srep.set_root(&MerkleRoot::from([0xcd_u8; 32]));
 
         let mut response = Response::default();
@@ -523,7 +475,7 @@ mod tests {
         let path_bytes = vec![0xab_u8; path_elements * 32];
         let path = MerklePath::try_from(path_bytes.as_slice()).unwrap();
 
-        let versions = vec![ProtocolVersion::DRAFT; vers_entries];
+        let versions = vec![ProtocolVersion::P384; vers_entries];
         let mut srep = SignedResponse::default();
         srep.set_vers(&SupportedVersions::new(&versions));
 
@@ -538,14 +490,13 @@ mod tests {
         use crate::error::Error;
         use crate::wire::{FRAME_OVERHEAD, ToFrame, ToWire};
 
-        // 19 PATH elements + 2-entry VERS: wire_size (1016) fits a 1024-byte
-        // buffer, but after 12 bytes of framing only 1012 bytes remain. The
-        // old whole-buffer capacity guard passed and the inner writes panicked
-        // out of bounds.
-        let response = build_sized_response(19, 2);
-        assert_eq!(response.wire_size(), 1016);
+        // The message fits the buffer but the message plus its 12 bytes of framing
+        // does not. A whole-buffer capacity guard passes here; the inner writes must
+        // not then run out of bounds.
+        let response = build_sized_response(16, 2);
+        assert_eq!(response.wire_size(), 1004);
 
-        let mut buf = [0u8; 1024];
+        let mut buf = [0u8; 1008];
         let mut cursor = ParseCursor::new(&mut buf);
         let result = response.to_frame(&mut cursor);
         assert!(matches!(result, Err(Error::BufferTooSmall(_, _))));
@@ -575,21 +526,21 @@ mod tests {
 
         let path = MerklePath::try_from([0x4e; 192].as_slice()).unwrap();
         response.set_path(path);
-        assert_eq!(response.header.offsets, [64, 96, 100, 292, 380, 532]);
+        assert_eq!(response.header.offsets, [96, 128, 132, 324, 412, 616]);
 
         // Only the VERS wire size matters here; duplicate the entry to test the
         // two-version offsets
         let mut srep = SignedResponse::default();
         srep.set_vers(&SupportedVersions::new(&[
-            ProtocolVersion::DRAFT,
-            ProtocolVersion::DRAFT,
+            ProtocolVersion::P384,
+            ProtocolVersion::P384,
         ]));
         response.set_srep(srep);
-        assert_eq!(response.header.offsets, [64, 96, 100, 292, 388, 540]);
+        assert_eq!(response.header.offsets, [96, 128, 132, 324, 420, 624]);
 
         let mut srep = SignedResponse::default();
-        srep.set_vers(&SupportedVersions::new(&[ProtocolVersion::DRAFT]));
+        srep.set_vers(&SupportedVersions::new(&[ProtocolVersion::P384]));
         response.set_srep(srep);
-        assert_eq!(response.header.offsets, [64, 96, 100, 292, 384, 536]);
+        assert_eq!(response.header.offsets, [96, 128, 132, 324, 416, 620]);
     }
 }
