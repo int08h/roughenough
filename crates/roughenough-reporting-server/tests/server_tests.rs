@@ -5,8 +5,12 @@ use std::time::Duration;
 use data_encoding::BASE64;
 use roughenough_client::test_utils::{BASE_TIME, chained_measurements};
 use roughenough_client::{CausalityViolation, MalfeasanceReport, REPORT_MEDIA_TYPE};
+use roughenough_common::p384;
 use roughenough_protocol::ToFrame;
+use roughenough_protocol::header::find_value_range;
+use roughenough_protocol::tag::Tag;
 use roughenough_protocol::tags::Nonce;
+use roughenough_protocol::wire::FRAME_OVERHEAD;
 use roughenough_reporting_server::storage::InMemoryStorage;
 use roughenough_reporting_server::{AppState, CreationResponse};
 use roughenough_server::test_utils::TestContext;
@@ -215,6 +219,95 @@ async fn test_invalid_report_bad_chaining() {
         .unwrap();
 
     assert_eq!(response.status(), 400);
+}
+
+/// A valid report as JSON, for tests that corrupt one field of it
+fn valid_report_json() -> serde_json::Value {
+    let report = create_test_malfeasance_report();
+    serde_json::to_value(&report).unwrap()
+}
+
+async fn submit_status(report_json: &serde_json::Value) -> reqwest::StatusCode {
+    let server = TestServer::spawn().await;
+    let client = reqwest::Client::new();
+    let response = client
+        .post(format!("{}/api/v1/reports", server.base_url()))
+        .json(report_json)
+        .send()
+        .await
+        .unwrap();
+    response.status()
+}
+
+/// Rewrites the signature at `sig_path` in the first entry's response to its high-s form,
+/// which is the same signature mathematically but not the one encoding the variant allows
+fn with_high_s(mut report_json: serde_json::Value, sig_path: &[Tag]) -> serde_json::Value {
+    let encoded = report_json["responses"][0]["response"].as_str().unwrap();
+    let mut response_bytes = BASE64.decode(encoded.as_bytes()).unwrap();
+
+    let message = &response_bytes[FRAME_OVERHEAD..];
+    let sig_range = find_value_range(message, sig_path).unwrap();
+    let start = FRAME_OVERHEAD + sig_range.start;
+    let end = FRAME_OVERHEAD + sig_range.end;
+
+    let mut signature: [u8; p384::SIGNATURE_LEN] = response_bytes[start..end].try_into().unwrap();
+    assert!(p384::is_low_s(&signature));
+    p384::negate_s(&mut signature);
+    response_bytes[start..end].copy_from_slice(&signature);
+
+    report_json["responses"][0]["response"] = BASE64.encode(&response_bytes).into();
+    report_json
+}
+
+fn with_public_key(mut report_json: serde_json::Value, key: &[u8]) -> serde_json::Value {
+    report_json["responses"][0]["publicKey"] = BASE64.encode(key).into();
+    report_json
+}
+
+fn first_public_key(report_json: &serde_json::Value) -> Vec<u8> {
+    let encoded = report_json["responses"][0]["publicKey"].as_str().unwrap();
+    BASE64.decode(encoded.as_bytes()).unwrap()
+}
+
+#[tokio::test]
+async fn unmodified_report_json_is_accepted() {
+    assert_eq!(submit_status(&valid_report_json()).await, 201);
+}
+
+#[tokio::test]
+async fn report_with_high_s_response_signature_is_rejected() {
+    let report_json = with_high_s(valid_report_json(), &[Tag::SIG]);
+    assert_eq!(submit_status(&report_json).await, 400);
+}
+
+#[tokio::test]
+async fn report_with_high_s_delegation_signature_is_rejected() {
+    let report_json = with_high_s(valid_report_json(), &[Tag::CERT, Tag::SIG]);
+    assert_eq!(submit_status(&report_json).await, 400);
+}
+
+#[tokio::test]
+async fn report_with_nonzero_key_padding_is_rejected() {
+    let valid = valid_report_json();
+    let mut key = first_public_key(&valid);
+    key[p384::PUBLIC_KEY_LEN - 1] = 1;
+
+    assert_eq!(submit_status(&with_public_key(valid, &key)).await, 400);
+}
+
+#[tokio::test]
+async fn report_with_bad_key_prefix_is_rejected() {
+    let valid = valid_report_json();
+    let mut key = first_public_key(&valid);
+    key[0] = 0x04;
+
+    assert_eq!(submit_status(&with_public_key(valid, &key)).await, 400);
+}
+
+#[tokio::test]
+async fn report_with_ed25519_length_key_is_rejected() {
+    let report_json = with_public_key(valid_report_json(), &[0x11; 32]);
+    assert_eq!(submit_status(&report_json).await, 400);
 }
 
 #[tokio::test]
