@@ -2942,6 +2942,7 @@ dependencies = [
  "divan",
  "libc",
  "mio",
+ "roughenough-client",
  "roughenough-common",
  "roughenough-keys",
  "roughenough-merkle",

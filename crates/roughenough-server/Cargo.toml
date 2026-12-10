@@ -52,6 +52,8 @@ libc = { workspace = true }
 
 [dev-dependencies]
 divan = { workspace = true }
+# percentiles bench: times a full client-side response validation
+roughenough-client = { workspace = true }
 roughenough-protocol = { workspace = true, features = ["test-utils"] }
 # self-dependency: enables test-utils (TestContext and test helpers)
 # when building this crate's own tests/ targets
@@ -60,4 +62,9 @@ roughenough-server = { path = ".", features = ["test-utils"] }
 [[bench]]
 name = "server_ops"
 path = "benches/server_ops.rs"
+harness = false
+
+[[bench]]
+name = "percentiles"
+path = "benches/percentiles.rs"
 harness = false
