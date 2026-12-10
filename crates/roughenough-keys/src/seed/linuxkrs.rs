@@ -24,20 +24,12 @@
 //! $ echo abc | openssl sha256 -verify pub.pem -signature abc.sig
 //! Verified OK
 //! ```
-//!
-//! But not for ECDSA P-384
-//! ```text
-//! $ openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out ec-private.pem
-//! $ openssl pkcs8 -in ec-private.pem -topk8 -outform DER -nocrypt -out ec-private.p8
-//! $ cat ec-private.p8 | keyctl padd asymmetric "a_name_for_the_key" @s
-//! add_key: Bad message
-//! ```
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
 use linux_keyutils::{KeyError, KeyPermissionsBuilder, KeyRing, KeyRingIdentifier, Permission};
-use roughenough_protocol::tags::PublicKey;
+use roughenough_protocol::tags::{PublicKey, Signature};
 use tracing::{debug, error};
 use zeroize::Zeroizing;
 
@@ -226,11 +218,10 @@ impl Drop for LinuxKrsBackend {
 #[cfg(test)]
 mod tests {
     use roughenough_common::p384;
-    use roughenough_protocol::tags::Signature;
 
     use super::*;
-    use crate::seed::SeedBackend;
-    use crate::test_util::{assert_backend_signs, enable_logging};
+    use crate::seed::{MemoryBackend, SeedBackend};
+    use crate::test_util::{assert_backend_delegates, assert_backend_signs, enable_logging};
 
     #[test]
     fn new_with_seed_succeeds() {
@@ -238,6 +229,20 @@ mod tests {
 
         // Should succeed
         LinuxKrsBackend::new(Seed::new_random()).unwrap();
+    }
+
+    #[test]
+    fn public_key_matches_the_memory_backend() {
+        let seed_bytes = [0x5c; 32];
+        let keyring = LinuxKrsBackend::new(Seed::from_bytes(&seed_bytes)).unwrap();
+        let memory = MemoryBackend::from_value(&seed_bytes);
+        assert_eq!(keyring.public_key(), memory.public_key());
+    }
+
+    #[test]
+    fn delegation_verifies() {
+        let backend = LinuxKrsBackend::new(Seed::new_random()).unwrap();
+        assert_backend_delegates(Box::new(backend));
     }
 
     #[test]
@@ -303,7 +308,6 @@ mod tests {
                     // Sign data
                     let data = format!("thread {i} iteration {j}");
                     let signature = backend_clone.lock().unwrap().sign(data.as_bytes()).unwrap();
-                    assert_eq!(signature.len(), Signature::SIZE);
 
                     // Verify signature
                     let public_key = backend_clone.lock().unwrap().public_key();
@@ -335,7 +339,9 @@ mod tests {
 
             let data = b"cross-thread test";
             let signature = backend.sign(data).unwrap();
-            assert_eq!(signature.len(), 64);
+            let public_key = backend.public_key();
+            let verified = p384::verify(public_key.as_ref(), data, signature.as_ref());
+            assert_eq!(verified, Ok(()));
 
             backend
         });

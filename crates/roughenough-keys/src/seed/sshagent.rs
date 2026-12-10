@@ -182,7 +182,7 @@ impl SeedBackend for SshAgentBackend {
 mod tests {
     use super::*;
     use crate::seed::MemoryBackend;
-    use crate::test_util::{assert_backend_signs, enable_logging};
+    use crate::test_util::{assert_backend_delegates, assert_backend_signs, enable_logging};
 
     /// Environment variable that must name the agent socket these tests may use. They remove
     /// every identity from the agent they talk to, so they never fall back to `SSH_AUTH_SOCK`
@@ -223,6 +223,16 @@ mod tests {
 
         let mut agent = SshAgentBackend::new(Seed::new_random()).unwrap();
         assert_backend_signs(&mut agent);
+    }
+
+    #[test]
+    fn delegation_verifies() {
+        if !dedicated_agent_is_selected() {
+            return;
+        }
+
+        let agent = SshAgentBackend::new(Seed::new_random()).unwrap();
+        assert_backend_delegates(Box::new(agent));
     }
 
     #[test]

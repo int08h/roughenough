@@ -38,11 +38,17 @@ impl SeedBackend for MemoryBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_util::assert_backend_signs;
+    use crate::test_util::{assert_backend_delegates, assert_backend_signs};
 
     #[test]
     fn sign_verify_roundtrip() {
         let mut backend = MemoryBackend::new(Seed::new_random());
         assert_backend_signs(&mut backend);
+    }
+
+    #[test]
+    fn delegation_verifies() {
+        let backend = MemoryBackend::new(Seed::new_random());
+        assert_backend_delegates(Box::new(backend));
     }
 }

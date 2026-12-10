@@ -63,9 +63,21 @@ if running the server on Linux.
 ## PKCS#11 tokens
 
 The `pkcs11` backend (`--seed-backend pkcs11`, in servers built with the `online-pkcs11` feature) signs with an
-Ed25519 private key that already lives on a PKCS#11 token, such as an HSM or a YubiKey. There is no seed: the token
-holds the long-term key, so the server takes no `--seed-file` (and rejects one, as well as `--insecure-zero-seed`).
-The server uses the first Ed25519 private key it finds on the token and reads its public key once at startup.
+ECDSA P-384 (secp384r1) private key that already lives on a PKCS#11 token, such as an HSM or a YubiKey. There is no
+seed: the token holds the long-term key, so the server takes no `--seed-file` (and rejects one, as well as
+`--insecure-zero-seed`). The server uses the first secp384r1 private key it finds on the token and reads its public
+point once at startup, from the private key object or from the public key object with the same `CKA_ID`.
+
+The server computes the SHA-384 digest and asks the token for a raw ECDSA signature (`CKM_ECDSA`), then normalizes
+the result to low-s. The token chooses the ECDSA nonce. A repeated or predictable nonce reveals the long-term key, so
+the quality of the token's random number generator is the operator's responsibility.
+
+Create the key on the token, for example with OpenSC's `pkcs11-tool`:
+
+```text
+$ pkcs11-tool --module <library> --login --keypairgen --key-type EC:secp384r1 --id 01 --label roughenough-long-term
+```
+
 Configure the token through environment variables:
 
 * `ROUGHENOUGH_PKCS11_LIBRARY`: path to the PKCS#11 module library (required)

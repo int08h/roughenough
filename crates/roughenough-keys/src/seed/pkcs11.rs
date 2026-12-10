@@ -267,7 +267,7 @@ mod test {
 
     use super::*;
     use crate::online::keypair::KeyPair;
-    use crate::test_util::{assert_backend_signs, enable_logging};
+    use crate::test_util::{assert_backend_delegates, assert_backend_signs, enable_logging};
 
     const DEFAULT_SLOT_INDEX: usize = 0;
     const DEFAULT_PIN: &str = "123456";
@@ -397,6 +397,11 @@ mod test {
         enable_logging();
 
         let mut backend = Pkcs11Backend::from_env().unwrap();
+        println!(
+            "token public key: {}",
+            as_hex(backend.public_key().as_ref())
+        );
         assert_backend_signs(&mut backend);
+        assert_backend_delegates(Box::new(backend));
     }
 }
