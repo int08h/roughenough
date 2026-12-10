@@ -212,21 +212,57 @@ pub fn negate_s(signature: &mut [u8; SIGNATURE_LEN]) {
 /// specification: exact lengths, low-s, zero key padding, a compressed-point prefix, and a
 /// point on the curve.
 pub fn verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<(), VerifyError> {
+    let signature = strict_signature(signature)?;
+    let key = VerifyingKey::new(public_key)?;
+    key.verify_strict_signature(message, signature)
+}
+
+/// The length and low-s rules, which need neither the key nor the message
+fn strict_signature(signature: &[u8]) -> Result<&[u8; SIGNATURE_LEN], VerifyError> {
     let signature: &[u8; SIGNATURE_LEN] = signature
         .try_into()
         .map_err(|_| VerifyError::SignatureLength(signature.len()))?;
     if !is_low_s(signature) {
         return Err(VerifyError::HighS);
     }
+    Ok(signature)
+}
 
-    let point = compressed_point(public_key)?;
-    let parsed_key = ParsedPublicKey::new(&ECDSA_P384_SHA384_FIXED, point)
-        .map_err(|_| VerifyError::KeyNotOnCurve)?;
+/// A public key that has passed the encoding rules and the curve check.
+///
+/// Decompressing the point takes about a seventh of a verification, so a verifier that
+/// sees the same key repeatedly keeps one of these instead of the 52 bytes.
+#[derive(Clone, Debug)]
+pub struct VerifyingKey {
+    parsed: ParsedPublicKey,
+}
 
-    // The library rejects r and s that are zero or not below n
-    parsed_key
-        .verify_sig(message, signature)
-        .map_err(|_| VerifyError::BadSignature)
+impl VerifyingKey {
+    /// Fails unless `public_key` is a validly encoded key: 52 bytes, zero padding, a
+    /// compressed-point prefix, and a point on the curve
+    pub fn new(public_key: &[u8]) -> Result<VerifyingKey, VerifyError> {
+        let point = compressed_point(public_key)?;
+        let parsed = ParsedPublicKey::new(&ECDSA_P384_SHA384_FIXED, point)
+            .map_err(|_| VerifyError::KeyNotOnCurve)?;
+        Ok(VerifyingKey { parsed })
+    }
+
+    /// Verifies `signature` over `message` with the same strict rules as [`verify`]
+    pub fn verify(&self, message: &[u8], signature: &[u8]) -> Result<(), VerifyError> {
+        let signature = strict_signature(signature)?;
+        self.verify_strict_signature(message, signature)
+    }
+
+    fn verify_strict_signature(
+        &self,
+        message: &[u8],
+        signature: &[u8; SIGNATURE_LEN],
+    ) -> Result<(), VerifyError> {
+        // The library rejects r and s that are zero or not below n
+        self.parsed
+            .verify_sig(message, signature)
+            .map_err(|_| VerifyError::BadSignature)
+    }
 }
 
 /// Checks the encoding rules of a public key that need no curve arithmetic, and returns the
@@ -250,8 +286,7 @@ fn compressed_point(public_key: &[u8]) -> Result<&[u8], VerifyError> {
 /// Checks that `public_key` is a validly encoded key: the encoding rules and a point on the
 /// curve
 pub fn validate_public_key(public_key: &[u8]) -> Result<(), VerifyError> {
-    let point = compressed_point(public_key)?;
-    ParsedPublicKey::new(&ECDSA_P384_SHA384_FIXED, point)
+    VerifyingKey::new(public_key)
         .map(|_| ())
         .map_err(|_| VerifyError::KeyNotOnCurve)
 }
@@ -464,6 +499,33 @@ mod tests {
         normalize_s(&mut twin);
         assert_eq!(twin, signed.signature);
         assert_eq!(verify(&signed.public_key, &signed.message, &twin), Ok(()));
+    }
+
+    #[test]
+    fn verifying_key_applies_the_same_rules_as_verify() {
+        let signed = signed_fixture();
+        let key = VerifyingKey::new(&signed.public_key).unwrap();
+
+        assert_eq!(key.verify(&signed.message, &signed.signature), Ok(()));
+        assert_eq!(
+            key.verify(b"massage", &signed.signature),
+            Err(VerifyError::BadSignature)
+        );
+        assert_eq!(
+            key.verify(&signed.message, &high_s_twin(&signed.signature)),
+            Err(VerifyError::HighS)
+        );
+        assert_eq!(
+            key.verify(&signed.message, &signed.signature[..SIGNATURE_LEN - 1]),
+            Err(VerifyError::SignatureLength(SIGNATURE_LEN - 1))
+        );
+
+        let mut padded = signed.public_key;
+        padded[PUBLIC_KEY_LEN - 1] = 1;
+        assert_eq!(
+            VerifyingKey::new(&padded).err(),
+            Some(VerifyError::KeyPadding)
+        );
     }
 
     #[test]

@@ -45,10 +45,26 @@ pub fn verify_with_context(
     message: &[u8],
     signature: &[u8],
 ) -> bool {
+    let signed = with_context(context, message);
+    p384::verify(public_key, &signed, signature).is_ok()
+}
+
+/// [`verify_with_context`] under a key that was parsed and checked earlier
+pub fn verify_with_context_key(
+    public_key: &p384::VerifyingKey,
+    context: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> bool {
+    let signed = with_context(context, message);
+    public_key.verify(&signed, signature).is_ok()
+}
+
+fn with_context(context: &[u8], message: &[u8]) -> Vec<u8> {
     let mut signed = Vec::with_capacity(context.len() + message.len());
     signed.extend_from_slice(context);
     signed.extend_from_slice(message);
-    p384::verify(public_key, &signed, signature).is_ok()
+    signed
 }
 
 #[cfg(test)]
@@ -129,5 +145,19 @@ mod tests {
             &signature
         ));
         assert!(!verify_with_context(&public_key, b"", message, &signature));
+
+        let parsed = p384::VerifyingKey::new(&public_key).unwrap();
+        assert!(verify_with_context_key(
+            &parsed,
+            b"context-a",
+            message,
+            &signature
+        ));
+        assert!(!verify_with_context_key(
+            &parsed,
+            b"context-b",
+            message,
+            &signature
+        ));
     }
 }

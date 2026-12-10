@@ -4,8 +4,11 @@
 //! * [`CausalityViolation::find`]
 //!   to inspect the results of a [`MeasurementSequence`](crate::sequence::MeasurementSequence).
 
+use std::sync::Mutex;
+
 use data_encoding::HEXLOWER;
-use roughenough_common::crypto::verify_with_context;
+use roughenough_common::crypto::verify_with_context_key;
+use roughenough_common::p384::{VerifyError, VerifyingKey};
 use roughenough_merkle::root_from_paths;
 use roughenough_protocol::header::find_value_range;
 use roughenough_protocol::request::Request;
@@ -149,14 +152,24 @@ impl CausalityViolation {
 /// [`MeasurementSequence`](crate::sequence::MeasurementSequence).
 #[derive(Debug, Default)]
 pub struct ResponseValidator {
-    pub_key: Option<PublicKey>,
+    /// The long-term key, parsed once. An invalid key is kept as `Err` and fails every
+    /// response.
+    long_term_key: Option<Result<VerifyingKey, VerifyError>>,
+
+    /// The most recently seen delegated key. A server keeps its online key for hours, so
+    /// consecutive responses nearly always reuse the entry.
+    delegated_key: Mutex<Option<(PublicKey, VerifyingKey)>>,
 }
 
 impl ResponseValidator {
     /// With `pub_key` (the server's long-term key) the DELE signature is verified as well;
     /// without it, the response is only self-consistent.
     pub fn new(pub_key: Option<PublicKey>) -> Self {
-        Self { pub_key }
+        let long_term_key = pub_key.map(|key| VerifyingKey::new(key.as_ref()));
+        Self {
+            long_term_key,
+            delegated_key: Mutex::new(None),
+        }
     }
 
     /// Parse and validate a response. Validity of a response does not prove that the
@@ -185,8 +198,15 @@ impl ResponseValidator {
         //   client through other means."
 
         // The signature in CERT was made with the long-term key of the server.
-        if let Some(pub_key) = &self.pub_key {
-            check_dele_signature(pub_key, response_bytes, &response)?;
+        match &self.long_term_key {
+            Some(Ok(long_term_key)) => {
+                check_dele_signature(long_term_key, response_bytes, &response)?;
+            }
+            Some(Err(e)) => {
+                let msg = format!("long-term public key is invalid: {e}");
+                return Err(ValidationError::BadSignature(msg));
+            }
+            None => {}
         }
 
         // The MIDP timestamp lies in the interval specified by the MINT and MAXT timestamps.
@@ -197,10 +217,38 @@ impl ResponseValidator {
         check_merkle_proof(request_bytes, &response)?;
 
         // The signature of SREP in SIG validates with the public key in DELE.
-        check_srep_signature(response_bytes, &response)?;
+        self.check_srep_signature_cached(response_bytes, &response)?;
 
         Ok(response)
     }
+
+    fn check_srep_signature_cached(
+        &self,
+        response_bytes: &[u8],
+        response: &Response,
+    ) -> Result<(), ValidationError> {
+        let pubk = response.cert().dele().pubk();
+        let mut cached = self
+            .delegated_key
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+        let is_cached = matches!(cached.as_ref(), Some((key, _)) if key == pubk);
+        if !is_cached {
+            let parsed = parse_delegated_key(pubk)?;
+            *cached = Some((*pubk, parsed));
+        }
+
+        let (_, delegated_key) = cached.as_ref().expect("filled above");
+        check_srep_signature(delegated_key, response_bytes, response)
+    }
+}
+
+fn parse_delegated_key(pubk: &PublicKey) -> Result<VerifyingKey, ValidationError> {
+    VerifyingKey::new(pubk.as_ref()).map_err(|e| {
+        let msg = format!("delegated key {pubk:?} that signed SREP is invalid: {e}");
+        ValidationError::BadSignature(msg)
+    })
 }
 
 /// Slice the value of nested `path` tags out of a received response packet that has already
@@ -238,7 +286,7 @@ pub fn check_vers_contains_ver(response: &Response) -> Result<(), ValidationErro
 }
 
 fn check_dele_signature(
-    pub_key: &PublicKey,
+    long_term_key: &VerifyingKey,
     response_bytes: &[u8],
     response: &Response,
 ) -> Result<(), ValidationError> {
@@ -246,7 +294,7 @@ fn check_dele_signature(
     let prefix = response.srep().ver().dele_prefix();
     let signature = response.cert().sig();
 
-    if verify_with_context(pub_key.as_ref(), prefix, dele_bytes, signature.as_ref()) {
+    if verify_with_context_key(long_term_key, prefix, dele_bytes, signature.as_ref()) {
         Ok(())
     } else {
         Err(ValidationError::BadSignature(
@@ -255,12 +303,17 @@ fn check_dele_signature(
     }
 }
 
-fn check_srep_signature(response_bytes: &[u8], response: &Response) -> Result<(), ValidationError> {
+/// `delegated_key` is the parsed form of the response's DELE public key
+fn check_srep_signature(
+    delegated_key: &VerifyingKey,
+    response_bytes: &[u8],
+    response: &Response,
+) -> Result<(), ValidationError> {
     let srep_bytes = received_value(response_bytes, &[Tag::SREP])?;
     let prefix = response.srep().ver().srep_prefix();
     let pubk = response.cert().dele().pubk();
 
-    if verify_with_context(pubk.as_ref(), prefix, srep_bytes, response.sig().as_ref()) {
+    if verify_with_context_key(delegated_key, prefix, srep_bytes, response.sig().as_ref()) {
         Ok(())
     } else {
         let msg = format!(
@@ -319,6 +372,7 @@ mod tests {
     use ValidationError::{BadSignature, InvalidMidpoint};
     use data_encoding::BASE64;
     use roughenough_common::crypto::verify_with_context;
+    use roughenough_common::p384::VerifyingKey;
     use roughenough_protocol::response::Response;
     use roughenough_protocol::tags::{ProtocolVersion, PublicKey};
     use roughenough_protocol::wire::FromFrame;
@@ -336,6 +390,14 @@ mod tests {
         include_bytes!("../../roughenough-protocol/testdata/p384-response.104172a3");
     const P384_PUB_KEY: &[u8] =
         b"A0kXoI4o8sWRn2DG/7+cQSxgLQ6M1Codt1Cr5ERx0SqlcN6meCCyFthCjiquQMD8ygAAAA==";
+
+    fn verifying_key(pub_key_b64: &[u8]) -> VerifyingKey {
+        VerifyingKey::new(pub_key(pub_key_b64).as_ref()).unwrap()
+    }
+
+    fn delegated_key(response: &Response) -> VerifyingKey {
+        VerifyingKey::new(response.cert().dele().pubk().as_ref()).unwrap()
+    }
 
     fn pub_key(pub_key_b64: &[u8]) -> PublicKey {
         let pub_key = BASE64.decode(pub_key_b64).unwrap();
@@ -363,6 +425,60 @@ mod tests {
             .unwrap();
         assert_eq!(*response.srep().ver(), ProtocolVersion::P384);
         assert_eq!(response.srep().midp(), 1_791_158_400);
+    }
+
+    #[test]
+    fn invalid_long_term_key_fails_every_response() {
+        // Nonzero padding: 52 bytes, but not a valid key encoding
+        let mut key_bytes = *pub_key(P384_PUB_KEY).as_array();
+        key_bytes[PublicKey::SIZE - 1] = 1;
+        let validator = ResponseValidator::new(Some(PublicKey::from(key_bytes)));
+
+        match validator.validate(P384_REQUEST, P384_RESPONSE) {
+            Err(BadSignature(msg)) => assert!(msg.contains("long-term public key"), "{msg}"),
+            other => panic!("expected BadSignature, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn responses_under_alternating_delegated_keys_validate() {
+        use roughenough_protocol::ToFrame;
+        use roughenough_server::test_utils::TestContext;
+
+        // Two server instances with the same long-term key and different online keys, as
+        // after a key rotation. The validator remembers one delegated key at a time.
+        let mut first = TestContext::new_at(1, 1000);
+        let mut second = TestContext::new_at(1, 1000);
+        let validator = ResponseValidator::new(Some(first.key_source.public_key()));
+
+        let mut delegated_keys = Vec::new();
+        for round in 0..3 {
+            for ctx in [&mut first, &mut second] {
+                let (request, response) = ctx.create_interaction_pair(1000 + round);
+                let request_bytes = request.as_frame_bytes().unwrap();
+                let response_bytes = response.as_frame_bytes().unwrap();
+
+                validator.validate(&request_bytes, &response_bytes).unwrap();
+                delegated_keys.push(*response.cert().dele().pubk());
+            }
+        }
+        assert_ne!(delegated_keys[0], delegated_keys[1]);
+
+        // A cached key must not be used for a response that names a different one
+        let (request, response) = first.create_interaction_pair(2000);
+        let mut swapped = response.clone();
+        let mut cert = swapped.cert().clone();
+        let mut dele = cert.dele().clone();
+        dele.set_pubk(delegated_keys[1]);
+        cert.set_dele(dele);
+        swapped.set_cert(cert);
+
+        let request_bytes = request.as_frame_bytes().unwrap();
+        validator
+            .validate(&request_bytes, &response.as_frame_bytes().unwrap())
+            .unwrap();
+        let result = validator.validate(&request_bytes, &swapped.as_frame_bytes().unwrap());
+        assert!(matches!(result, Err(BadSignature(_))), "{result:?}");
     }
 
     #[test]
@@ -475,7 +591,7 @@ mod tests {
     #[test]
     fn dele_signature_is_validated() {
         let response = Response::from_frame_bytes(P384_RESPONSE).unwrap();
-        let long_term_key = pub_key(P384_PUB_KEY);
+        let long_term_key = verifying_key(P384_PUB_KEY);
 
         check_dele_signature(&long_term_key, P384_RESPONSE, &response).unwrap();
     }
@@ -489,7 +605,7 @@ mod tests {
         let (_request, response) = ctx.create_interaction_pair(1000);
         let response_bytes = response.as_frame_bytes().unwrap();
 
-        check_srep_signature(&response_bytes, &response).unwrap();
+        check_srep_signature(&delegated_key(&response), &response_bytes, &response).unwrap();
     }
 
     #[test]
@@ -507,7 +623,7 @@ mod tests {
         response_bytes[FRAME_OVERHEAD + dele_range.end - 1] ^= 0xff;
 
         let response = Response::from_frame_bytes(&response_bytes).unwrap();
-        let long_term_key = pub_key(P384_PUB_KEY);
+        let long_term_key = verifying_key(P384_PUB_KEY);
 
         match check_dele_signature(&long_term_key, &response_bytes, &response) {
             Err(BadSignature(msg)) => assert!(msg.contains("DELE")), // ok, expected failure
@@ -532,7 +648,7 @@ mod tests {
         let srep_range = find_value_range(&response_bytes[FRAME_OVERHEAD..], &[Tag::SREP]).unwrap();
         response_bytes[FRAME_OVERHEAD + srep_range.end - 1] ^= 0xff;
 
-        match check_srep_signature(&response_bytes, &response) {
+        match check_srep_signature(&delegated_key(&response), &response_bytes, &response) {
             Err(BadSignature(msg)) => assert!(msg.contains("SREP")), // ok, expected failure
             Err(e) => panic!("expected BadSignature, got {e:?}"),
             Ok(_) => panic!("expected validation to fail"),
