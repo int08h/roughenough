@@ -168,6 +168,11 @@ See [doc/PROTECTION.md](doc/PROTECTION.md) for detailed information on seed prot
 - `longterm-aws` AWS KMS envelope encryption and AWS Secrets Manager
 - `longterm-gcp` GCP Cloud KMS envelope encryption and GCP Secret Manager
 
+## Security
+
+[doc/THREAT-MODEL.md](doc/THREAT-MODEL.md) states what Roughenough defends against, what is out of scope, and what
+operators must handle themselves. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
 ## Contributing
 
 Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines, the project layout, and
