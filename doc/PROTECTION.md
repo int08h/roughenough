@@ -4,6 +4,8 @@ A 32-byte blob of uniformly random data is the "seed" used to derive the keys th
 Protection of the seed is concerned with ensuring the plaintext seed bytes are never persisted (written to disk/storage)
 in the clear, purposely or accidentally (a log file, for example).
 
+See [THREAT-MODEL.md](THREAT-MODEL.md) for which attackers these protections are meant to stop and which they are not.
+
 Two approaches are available to protect the long-term seed:
 1. The seed is stored in a remote secret manager service, or
 2. A key management system (KMS) encrypts the seed value and the encrypted value is persistent locally.

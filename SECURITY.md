@@ -11,6 +11,8 @@ Include:
 
 I'll respond when I can and work on a fix as time permits.
 
+Before reporting, check `doc/THREAT-MODEL.md` for what is in scope and what is not.
+
 ## Security Notes
 
 ### Cryptography
