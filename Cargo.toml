@@ -17,22 +17,22 @@ roughenough-server = { path = "crates/roughenough-server", version = "2.3.0" }
 
 # External dependencies
 aws-config = { version = "1.12", default-features = false, features = ["default-https-client", "rt-tokio", "credentials-process"] }
-aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys", "alloc"] }
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "alloc"] }
 # Keep in lockstep with the aws-lc-sys version aws-lc-rs requires: aws-lc-sys
 # version-mangles its symbols and links key, so skew does not fail the build,
 # it silently links two copies of AWS-LC (cargo-deny bans check in deny.toml).
-aws-lc-sys = { version = "0.45", default-features = false }
+aws-lc-sys = { version = "0.47", default-features = false }
 aws-sdk-kms = { version = "1.123", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-secretsmanager = { version = "1.120", default-features = false, features = ["default-https-client", "rt-tokio"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
-jiff = "0.2"
+jiff = "1"
 clap = { version = "4.6", default-features = false, features = ["std", "color", "help", "usage", "error-context"] }
 crc32c = "0.6"
 cryptoki = "0.12"
 data-encoding = "2.11"
 divan = "0.1"
-google-cloud-kms-v1 = "1.15"
-google-cloud-secretmanager-v1 = "1.14"
+google-cloud-kms-v1 = "1.17"
+google-cloud-secretmanager-v1 = "2"
 libc = "0.2.177"
 mio = { version = "1.2", default-features = false }
 pastey = "0.2"
@@ -42,7 +42,7 @@ serde_json = "1.0"
 signal-hook = "0.4"
 socket2 = "0.6"
 ssh-agent-client-rs = "1.1"
-ssh-key = "0.6"
+ssh-key = "0.7"
 thiserror = "2.0"
 time-format = "1.2"
 tokio = "1"

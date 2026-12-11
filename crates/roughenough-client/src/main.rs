@@ -312,7 +312,9 @@ fn format_time(seconds: u64, args: &Args) -> String {
     } else {
         TimeZone::system()
     };
-    ts.to_zoned(tz).strftime(&args.time_format).to_string()
+    ts.to_zoned_datetime(tz)
+        .strftime(&args.time_format)
+        .to_string()
 }
 
 fn display_measurement(args: &Args, measurement: &Measurement) {
