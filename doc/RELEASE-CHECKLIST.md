@@ -111,10 +111,18 @@ Then for all of them at once:
 
 Tags have no `v` prefix (`2.1.0`, `2.2.0`).
 
+A pushed tag is permanent: repository rulesets block moving or deleting any tag, only repository admins can
+create one, and a published release is immutable. Check the commit before tagging it. If the workflow fails
+for a reason a re-run cannot fix, release the fix under the next version number.
+
 - [ ] Create annotated tag: `git tag -a X.Y.Z -m "Release X.Y.Z"`
 - [ ] Push tag to origin: `git push origin X.Y.Z`
-- [ ] Pushing the tag runs `.github/workflows/release.yml` (dist), which builds the release artifacts and
-      creates the GitHub Release. Verify the dist-created release and its notes against CHANGELOG.md
+- [ ] Pushing the tag runs `.github/workflows/release.yml` (dist), which builds the release artifacts. The run
+      then waits at the `host` job: review the build jobs, then approve the `release` environment deployment
+      on the run's page. Approval attests the artifacts and creates the GitHub Release
+- [ ] Verify the dist-created release and its notes against CHANGELOG.md
+- [ ] Download one archive and verify its attestation:
+      `gh attestation verify <archive> --repo int08h/roughenough`
 
 ### Version Bump for Development
 

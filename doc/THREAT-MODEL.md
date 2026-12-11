@@ -165,7 +165,12 @@ Handled by **roughenough**: all signing and hashing is delegated to aws-lc-rs.
 A flaw in a dependency is in scope when roughenough's use of it creates the vulnerability, or when roughenough
 could avoid it and does not. Otherwise, report it upstream. `cargo deny` runs in CI against the RustSec database; the
 advisories it ignores are listed with reasons in `deny.toml`, and an argument that one of those reasons is wrong is in
-scope. Release archives are built by GitHub Actions and are not signed.
+scope.
+
+Release archives are built by GitHub Actions. Each carries a GitHub build provenance attestation that ties it to this
+repository, the release workflow, and the tagged commit, so an archive that was swapped or built elsewhere fails
+verification. The attestation says nothing about whether the workflow, a dependency, or GitHub itself was compromised,
+and no key held outside GitHub signs a release.
 
 ## Out Of Scope
 
@@ -217,4 +222,6 @@ These are not vulnerabilities in roughenough, though several are operator respon
 
 **Releases**
 
-* Build from source at a tagged commit, or verify downloaded archives by a means you trust.
+* Build from source at a tagged commit, or verify a downloaded archive with
+  `gh attestation verify <archive> --repo int08h/roughenough`. Archives from releases that predate attestation have
+  none and cannot be checked this way.
