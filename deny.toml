@@ -10,13 +10,7 @@ version = 2
 db-path = "~/.cargo/advisory-db"
 db-urls = ["https://github.com/rustsec/advisory-db"]
 yanked = "warn"
-ignore = [
-    { id = "RUSTSEC-2023-0071", reason = "RSA side channel; no RSA keys are used" },
-    # Both arrive through ssh-key 0.6 (ssh-agent backend). The fixes need ssh-key 0.7,
-    # which no ssh-agent-client-rs release supports yet.
-    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint timing leaks in NIST-curve code that ssh-agent-client-rs enables; only Ed25519 keys are used" },
-    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1 AVX-512 backend needs a nightly compiler; builds use stable" },
-]
+ignore = []
 
 [licenses]
 version = 2
