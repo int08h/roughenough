@@ -20,6 +20,11 @@
   0.4.9 (RUSTSEC-2026-0385)
 - AWS smithy crates updated, which drops the unmaintained `pin-utils`
   (RUSTSEC-2026-0441)
+- Release archives carry a GitHub build provenance attestation; check one
+  with `gh attestation verify <archive> --repo int08h/roughenough`
+- Release builds: GitHub Actions are pinned to commit SHAs, the cargo-dist
+  and cargo-auditable installers are checked against pinned SHA-256 hashes,
+  and publishing waits on approval of the `release` environment
 
 ### Fixed
 
