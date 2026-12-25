@@ -67,4 +67,4 @@ the code it describes.
 
 - Be direct and precise. Skip affirmations and marketing language.
 - Challenge flawed ideas. Ask when a request is ambiguous.
-- Use ASCII only in communication, comments, strings, docs, and commits.
+- Use ASCII only in communication, comments, strings, docs, and commits. No emoji or unicode.
