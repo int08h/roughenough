@@ -1,62 +1,70 @@
 # AGENTS.md
 
-Guidance for AI agents working with this repository.
+Roughenough implements the Roughtime protocol (RFC 10049) in Rust: a client, a server, and supporting crates. See
+[Project Structure](CONTRIBUTING.md#project-structure) for the crate map and
+[Development Commands](CONTRIBUTING.md#development-commands) for build, test, integration, bench, fuzz, and coverage
+commands.
 
-## Project Overview
+## Hazards
 
-Rust implementation of the Roughtime protocol -- a cryptographic time synchronization protocol providing authenticated timestamps with proof against server malfeasance. Includes client and server components. Strives to comply with RFC 10049 (see `doc/RFC-10049.txt`).
+- **ssh-agent tests wipe keys.** Any test or coverage run that enables `online-ssh-agent`, including `--all-features`,
+  removes every identity from the agent at `SSH_AUTH_SOCK`. Start a throwaway agent first: `eval "$(ssh-agent)"`.
+- `cargo build` and `cargo test` skip `roughenough-reporting-server`. Add `--workspace` to include it. `fuzz/` is
+  outside the workspace and needs nightly.
+- `cargo run --bin roughenough_integration_test` builds only the harness. Run `cargo build` with the same profile
+  first; the harness runs the server and client binaries beside it.
 
-## Architecture
+## Before Committing
 
-Cargo workspace of eight crates; see [CONTRIBUTING.md](CONTRIBUTING.md#project-structure) for the crate map.
+```sh
+cargo +nightly fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+```
 
-## Protocol Implementation Notes
+- These two are the pre-commit hooks. CI also runs `cargo deny check` and `cargo doc` with `-D warnings`.
+- After a dependency change, run `cargo deny check` and commit `Cargo.lock`. The check fails when `aws-lc-sys` drifts
+  from the version `aws-lc-rs` requires. Take updates even when they need a newer Rust, then raise the MSRV as
+  [Dependencies](CONTRIBUTING.md#dependencies) describes.
+- Fix a failing test or the code under test. Never ignore or disable a test to make it pass.
+- Write commit messages without AI attribution.
 
-See `doc/RFC-10049.txt` for protocol details, `doc/REQUEST-FLOW.md` for the end-to-end request path through the server, and `doc/PROTECTION.md` for seed protection strategies.
+## Protocol
 
-- Wire encoding: 8-byte 'ROUGHTIM' magic, 4-byte LE length, then TLV message bytes
-- Only Requests and Responses are framed; no other messages use framed encoding
-- Response sizes vary with Merkle tree PATH length
-- Server uses callback-based batching with zero steady-state allocations on the hot path (enforced by `crates/roughenough-server/tests/alloc_tests.rs`)
-- Little-endian encoding throughout
-- All crates use Rust 2024 edition
+- Only requests and responses are framed: 8-byte `ROUGHTIM` magic, 4-byte little-endian length, then the message.
+- A message is a pair count, offsets, tags, then values (RFC Section 4.2). All integers are little-endian. Tags sort
+  ascending by their `uint32` value.
+- Response size varies with the Merkle `PATH` length.
+- The golden tests (`golden_response_wire_bytes`, `golden_wire_bytes_are_reproduced`) and the
+  [interoperability fixtures](crates/roughenough-protocol/testdata/README.md) pin the wire format. Change them only
+  for an intentional protocol change.
 
-## Development Commands
+## Performance
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for build, test, integration, bench, fuzz, and coverage commands.
+- The server's steady-state request path is allocation-free.
+  [alloc_tests.rs](crates/roughenough-server/tests/alloc_tests.rs) enforces this.
+- Treat a performance change as an experiment that fails until benchmarks show otherwise. Measure the baseline, then
+  the change, under the same conditions. Reject a change that shows no improvement.
+- Report every measurement as medians, percentiles, and distributions. Never use averages.
+- Run `cargo bench -p roughenough-merkle` for Merkle changes, `cargo bench -p roughenough-server` for server changes,
+  and `cargo bench -p roughenough-protocol` for wire-format changes.
 
-## Commenting Guidelines
+## Comments
 
-Comments explain **why**, not what. Do not narrate code or duplicate names in English.
+Comments explain why: intent, assumptions, workarounds, external context, and edge cases. Delete a stale comment with
+the code it describes.
 
-- Comment: intent, workarounds, external context, assumptions, edge cases
-- Do not comment: obvious logic, removed/obsolete code paths (delete stale comments with deleted code)
+## Where to Look
 
-## Benchmarking and Performance
+- Protocol question: [RFC 10049](doc/RFC-10049.txt).
+- Server request path or batching: [Request Flow](doc/REQUEST-FLOW.md).
+- Key or seed handling: [Seed Protection](doc/PROTECTION.md).
+- Judging whether a finding is a security vulnerability: [Threat Model](doc/THREAT-MODEL.md).
+- Linux socket filter changes and how to test them: [BPF Filter](doc/BPF-FILTER.md).
+- Adding or reviewing `unsafe`: [Unsafe Code Policy](CONTRIBUTING.md#unsafe-code-policy).
+- Preparing a release: [Release Checklist](doc/RELEASE-CHECKLIST.md).
 
-- Treat performance changes as experiments: assume the change does NOT help until benchmarks prove otherwise
-- Measure baseline before changes, compare after. Reject changes that do not show improvement.
-- NEVER use averages. Use percentiles, medians, and distributions.
-- Show all measurements, not cherry-picked results.
-- Run `cargo bench -p roughenough-merkle` for merkle changes, `cargo bench -p roughenough-server` for server changes, `cargo bench -p roughenough-protocol` for wire-format changes.
+## Communication
 
-## Communication Style
-
-- Be clear, concise, and precise. No marketing language ("production ready", "enterprise grade", etc.).
-- Skip affirmations ("great question!"). Respond directly.
-- Challenge flawed ideas. Ask clarifying questions when ambiguous.
-- ASCII only. Never use unicode or emojis in communication, comments, strings, or commits.
-
-## Operational Rules
-
-- NEVER ignore or disable tests to make them pass
-- ALWAYS benchmark before and after performance changes
-- Run `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo +nightly fmt` before committing (matches CI and pre-commit)
-- Include Cargo.lock changes in commits when dependencies change
-- Do not include "committed by Claude" language in commit messages
-- Use todo lists for complex tasks
-- Reference `doc/RFC-10049.txt` for protocol questions
-- Reference `doc/PROTECTION.md` for key management questions
-- Reference `doc/THREAT-MODEL.md` for what is and is not a security vulnerability
-- Reference `doc/BPF-FILTER.md` for the Linux socket filter and how to test it
-- Reference `doc/RELEASE-CHECKLIST.md` when preparing a release
+- Be direct and precise. Skip affirmations and marketing language.
+- Challenge flawed ideas. Ask when a request is ambiguous.
+- Use ASCII only in communication, comments, strings, docs, and commits.
