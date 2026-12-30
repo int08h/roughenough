@@ -17,11 +17,11 @@ roughenough-server = { path = "crates/roughenough-server", version = "2.3.0" }
 
 # External dependencies
 aws-config = { version = "1.12", default-features = false, features = ["default-https-client", "rt-tokio", "credentials-process"] }
-aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "alloc"] }
+aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "alloc"] }
 # Keep in lockstep with the aws-lc-sys version aws-lc-rs requires: aws-lc-sys
 # version-mangles its symbols and links key, so skew does not fail the build,
 # it silently links two copies of AWS-LC (cargo-deny bans check in deny.toml).
-aws-lc-sys = { version = "0.47", default-features = false }
+aws-lc-sys = { version = "0.48", default-features = false }
 aws-sdk-kms = { version = "1.123", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-secretsmanager = { version = "1.120", default-features = false, features = ["default-https-client", "rt-tokio"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
